@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ทำท่าตามให้เป๊ะ</title>
+  <meta name="description" content="เกมทำท่าตามรูปตัวอย่าง เล่นผ่านกล้องในเบราว์เซอร์ เล่นได้หลายคน แข่งเป็นทีม AI ทำงานในเครื่อง ภาพไม่ถูกส่งออกไปไหน">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.9c0 5.4-7.5 10-7.5 10z"/></svg>
+      </div>
+      <div>
+        <h1>ทำท่าตามให้เป๊ะ</h1>
+        <p class="sub">ดูรูปตัวอย่าง ทำท่าให้เหมือน · ต้องถูกอย่างน้อย 60% ของทุกคนในกล้อง</p>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="chip"><span>ท่าที่</span><b id="stRound" class="blue">-</b></div>
+      <div class="chip"><span>คะแนน</span><b id="stPoints">0</b></div>
+      <div class="chip"><span>ต่อเนื่อง</span><b id="stStreak" class="orange">0</b></div>
+      <div class="chip wide"><span>ทีมที่เล่น</span><b id="stTeam" class="pink">ยังไม่เลือก</b></div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="card example" id="exampleCard">
+      <div class="strip"></div>
+      <div class="exInner">
+        <div class="label">ท่าตัวอย่าง</div>
+        <h2 id="poseName">-</h2>
+        <div class="exBox">
+          <img id="poseImg" alt="รูปท่าตัวอย่าง" src="img/b_head_heart.png">
+          <span class="badge" id="poseBadge">ให้เห็นถึงเอว</span>
+        </div>
+        <p class="desc" id="poseDesc"></p>
+        <div class="hint" id="hintBox">
+          <div class="label">AI บอกว่า</div>
+          <div id="hintText">-</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card cam" id="camCard">
+      <div class="timeTrack"><div class="timeFill" id="timeFill"></div></div>
+      <div class="camArea" id="camArea">
+        <canvas id="view"></canvas>
+        <div class="posePill" id="posePill" hidden></div>
+        <div class="crowd" id="crowd" hidden></div>
+      </div>
+      <div class="meter">
+        <div class="scoreNum" id="scoreNum">0%</div>
+        <div class="meterRight">
+          <div class="scoreTrack"><div class="scoreFill" id="scoreFill"></div><div class="passMark"></div></div>
+          <div class="meterNote">ความเหมือนเฉลี่ย · คนที่ถูกต้องถึง 60% แล้วค้างไว้ 1 วินาที
+            <span class="holdTrack"><span class="holdFill" id="holdFill"></span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- นับถอยหลังอ่านท่า -->
+      <div class="overlay read" id="readPanel" hidden>
+        <div class="readInner">
+          <div class="readTitle">อ่านท่าตัวอย่างก่อน</div>
+          <div class="readPose" id="readPose"></div>
+          <div class="readDesc" id="readDesc"></div>
+          <div class="readCount"><b id="readNum">10</b><span>วินาที<br>แล้วเริ่มทำท่า</span></div>
+        </div>
+      </div>
+
+      <!-- ผ่าน / หมดเวลา -->
+      <div class="overlay result" id="resultPanel" hidden>
+        <div>
+          <div class="resultTitle" id="resultTitle">ถูกต้อง!</div>
+          <div class="resultSub" id="resultSub"></div>
+        </div>
+      </div>
+
+      <!-- เมนู -->
+      <div class="overlay menu" id="menuPanel">
+        <div class="menuInner">
+          <h2 id="menuTitle">พร้อมไหม?</h2>
+          <p class="muted" id="menuSub"></p>
+          <div class="seg" id="setSeg">
+            <button data-set="body" class="on">ท่าครึ่งตัว 20 ท่า</button>
+            <button data-set="hand">ท่ามือ 10 ท่า</button>
+          </div>
+          <div class="seg small" id="levelSeg">
+            <span class="muted">ความเข้ม</span>
+            <button data-level="easy">สบายๆ</button>
+            <button data-level="hard" class="on">ต้องเป๊ะ</button>
+          </div>
+          <button class="primary" id="startBtn">เริ่มเกม</button>
+          <div class="muted small">หรือฝึกทีละท่า</div>
+          <div class="poseGrid" id="poseGrid"></div>
+        </div>
+      </div>
+
+      <!-- เปิดกล้อง / โหลด AI -->
+      <div class="overlay gate" id="gatePanel" hidden>
+        <div class="gateInner">
+          <h2 id="gateTitle">เปิดกล้องเพื่อเล่น</h2>
+          <p class="muted" id="gateText">ภาพจากกล้องใช้ในเครื่องนี้เท่านั้น ไม่ถูกส่งออกไปไหน</p>
+          <button class="primary" id="gateBtn">เปิดกล้อง</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- คะแนนรวมทีม -->
+    <section class="card board" id="boardPanel" hidden>
+      <h2>คะแนนรวมแต่ละทีม</h2>
+      <p class="muted" id="boardSub"></p>
+      <ol id="boardList"></ol>
+    </section>
+  </main>
+
+  <footer class="bar">
+    <div class="teams" id="teamBar">
+      <span class="teamLabel">ทีม</span>
+      <span id="teamChips"></span>
+      <button class="ghost blue" id="addTeamBtn">+ เพิ่มทีม</button>
+    </div>
+    <div class="controls">
+      <span class="muted small" id="modeText">ความเข้ม: ต้องเป๊ะ</span>
+      <button class="ghost" id="boardBtn"><b>รวมคะแนน</b></button>
+      <button class="ghost coral" id="resetBtn">รีเซ็ตเกม</button>
+      <button class="ghost" id="skipBtn" hidden>ข้ามท่านี้</button>
+      <button class="ghost" id="menuBtn" hidden>กลับเมนู</button>
+    </div>
+  </footer>
+
+  <!-- ตั้งชื่อทีม -->
+  <div class="modal" id="addPanel" hidden>
+    <form class="modalCard" id="addForm">
+      <h2>ตั้งชื่อทีม</h2>
+      <input id="nameInput" maxlength="24" placeholder="เช่น ทีมแมวส้ม" autocomplete="off">
+      <div class="modalBtns">
+        <button type="button" class="ghost" id="addCancel">ยกเลิก</button>
+        <button type="submit" class="primary small">เพิ่มทีม</button>
+      </div>
+    </form>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

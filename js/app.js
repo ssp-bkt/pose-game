@@ -1,0 +1,553 @@
+// เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
+// กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
+// ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js";
+
+const MP_VER = "0.10.14";
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
+const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+const READ_TIME = 10;     // วินาทีให้อ่านท่า
+const ROUND_TIME = 30;    // วินาทีต่อท่า
+const PASS_SHOW = 2.2;    // วินาทีที่โชว์ "ถูกต้อง"
+const HOLD = 1.0;         // ต้องค้างท่าไว้กี่วินาที
+const NEED_SHARE = 0.6;   // ต้องถูกกี่ส่วนของคนในกล้อง
+const MAX_PEOPLE = 6;
+
+const params = new URLSearchParams(location.search);
+const DEMO = params.has("demo") ? Math.max(1, parseInt(params.get("demo") || "1", 10) || 1) : 0;
+
+const HAND_SET = HAND_POSES.map(([key, name, hands, , desc]) => ({ key, name, desc, hands, set: "hand", sign: false }));
+const BODY_SET = BODY_POSES.map(([key, name, , desc, sign]) => ({ key, name, desc, hands: 0, set: "body", sign }));
+const INFO = Object.fromEntries([...HAND_SET, ...BODY_SET].map((q) => [q.key, q]));
+const SETS = { hand: HAND_SET, body: BODY_SET };
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- เก็บในเครื่อง (ทีม คะแนนสูงสุด)
+function load(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* โหมดส่วนตัว: ไม่เป็นไร */ }
+}
+let T = load("pg-teams", { teams: [], current: null, nextId: 1 });
+let BEST = load("pg-best", {});
+
+const G = {
+  state: "ready", set: load("pg-set", "body"), level: load("pg-level", "hard"), order: [], i: 0,
+  points: 0, streak: 0, cleared: 0, skipped: 0, t0: 0, tRead: 0, since: null, shown: 0, gain: 0, single: null,
+};
+
+const team = (id) => T.teams.find((t) => t.id === id) || null;
+function addTeam(name) {
+  name = (name || "").trim().slice(0, 24);
+  if (!name) return;
+  const same = T.teams.find((t) => t.name === name);
+  if (same) T.current = same.id;
+  else { const t = { id: T.nextId++, name, total: 0, games: 0, last: 0 }; T.teams.push(t); T.current = t.id; }
+  save("pg-teams", T);
+}
+
+// ---------------------------------------------------------------- ลำดับเกม
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function newOrder(which) {
+  const keys = shuffle(SETS[which].map((q) => q.key));
+  const first = which === "hand" ? "big_heart" : "b_head_heart";
+  keys.splice(keys.indexOf(first), 1);
+  keys.unshift(first);
+  return keys;
+}
+function start(which, single = null) {
+  which = which || G.set;
+  Object.assign(G, { set: which, i: 0, points: 0, streak: 0, cleared: 0, skipped: 0, single,
+    order: single ? [single] : newOrder(which) });
+  beginRound();
+}
+function beginRound() {
+  const now = clock();
+  Object.assign(G, { state: "read", tRead: now, t0: now, since: null, gain: 0 });
+  for (const p of people.values()) p.ema = 0;
+}
+function advance() {
+  G.i++;
+  if (G.i >= G.order.length) {
+    G.state = "done";
+    const t = team(T.current);
+    if (t && !G.single) { t.total += G.points; t.games += 1; t.last = G.points; save("pg-teams", T); }
+    if (!G.single && G.points > (BEST[G.set] || 0)) { BEST[G.set] = G.points; save("pg-best", BEST); }
+  } else beginRound();
+}
+function command(c) {
+  if (c === "start") start();
+  else if (c === "skip" && ["read", "play", "timeout"].includes(G.state)) { G.skipped++; G.streak = 0; advance(); }
+  else if (c.startsWith("pick:") && INFO[c.slice(5)]) start(INFO[c.slice(5)].set, c.slice(5));
+  else if (c === "easy" || c === "hard") { G.level = c; save("pg-level", c); }
+  else if (c === "menu") G.state = "ready";
+  else if (c.startsWith("set:")) { G.set = c.slice(4); save("pg-set", G.set); }
+  else if (c.startsWith("team_add:")) addTeam(c.slice(9));
+  else if (c.startsWith("team_pick:")) {
+    const id = +c.slice(10);
+    if (team(id) && ["ready", "done", "board"].includes(G.state)) { T.current = id; save("pg-teams", T); }
+  } else if (c === "board") G.state = "board";
+  else if (c === "reset_all") {
+    T = { teams: [], current: null, nextId: 1 }; save("pg-teams", T);
+    Object.assign(G, { state: "ready", points: 0, streak: 0, cleared: 0, skipped: 0, order: [], i: 0 });
+  }
+  render(lastView);
+}
+function setMarks() {
+  const easy = G.level === "easy";
+  MARKS.hand[0] = easy ? 88 * 0.9 : 88; MARKS.hand[1] = easy ? 0.65 * 0.78 : 0.65;
+  MARKS.body[0] = easy ? 85 * 0.9 : 85; MARKS.body[1] = easy ? 0.6 * 0.78 : 0.6;
+}
+const clock = () => performance.now() / 1000;
+
+// ---------------------------------------------------------------- กล้องและ AI
+let video = null, poseAI = null, handAI = null, handLoading = null, ready = false;
+let W = 1280, H = 720;
+const people = new Map();     // id -> { ema, lm, cx, cy, seen }
+let nextPersonId = 1;
+
+async function openCamera() {
+  const gateTitle = $("gateTitle"), gateText = $("gateText"), gateBtn = $("gateBtn");
+  gateBtn.disabled = true;
+  gateTitle.textContent = "กำลังเปิดกล้อง...";
+  gateText.textContent = "ถ้าเบราว์เซอร์ถามขอใช้กล้อง ให้กด \"อนุญาต\"";
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("no api"), { name: "NoApi" });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+    });
+    video = document.createElement("video");
+    video.muted = true; video.playsInline = true; video.srcObject = stream;
+    await video.play();
+    W = video.videoWidth || 1280; H = video.videoHeight || 720;
+  } catch (e) {
+    gateBtn.disabled = false;
+    gateBtn.textContent = "ลองอีกครั้ง";
+    gateTitle.textContent = "เปิดกล้องไม่ได้";
+    gateText.textContent =
+      e.name === "NotAllowedError" ? "เบราว์เซอร์ไม่ได้อนุญาตให้ใช้กล้อง กดรูปกล้องหรือรูปแม่กุญแจที่ช่องที่อยู่เว็บ เลือก \"อนุญาต\" แล้วกดลองอีกครั้ง"
+      : e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "ไม่พบกล้องในเครื่องนี้"
+      : e.name === "NotReadableError" ? "กล้องถูกโปรแกรมอื่นใช้อยู่ ปิดโปรแกรมนั้นก่อน แล้วกดลองอีกครั้ง"
+      : e.name === "NoApi" ? "เบราว์เซอร์นี้ใช้กล้องไม่ได้ ลองเปิดด้วย Chrome, Edge หรือ Safari รุ่นใหม่"
+      : "เปิดกล้องไม่ได้ (" + e.name + ")";
+    return;
+  }
+  gateTitle.textContent = "กำลังโหลด AI...";
+  gateText.textContent = "ครั้งแรกจะโหลดนานสักครู่ (ไม่กี่ MB)";
+  try {
+    const vision = await import(`${MP_URL}/vision_bundle.mjs`);
+    const files = await vision.FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
+    poseAI = await makeTask(vision.PoseLandmarker, files, {
+      baseOptions: { modelAssetPath: POSE_MODEL },
+      runningMode: "VIDEO", numPoses: MAX_PEOPLE,
+      minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+    });
+    // รอบแรกของ AI ช้า (เบราว์เซอร์เตรียมการ์ดจอ) จึงรันทิ้งหนึ่งครั้งก่อนเริ่มเล่น
+    gateText.textContent = "กำลังเตรียม AI อีกนิด...";
+    poseAI.detectForVideo(video, performance.now());
+    handLoading = makeTask(vision.HandLandmarker, files, {
+      baseOptions: { modelAssetPath: HAND_MODEL },
+      runningMode: "VIDEO", numHands: MAX_PEOPLE * 2,
+      minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+    }).then((h) => { h.detectForVideo(video, performance.now()); handAI = h; }).catch(() => { handLoading = null; });
+  } catch (e) {
+    console.error(e);
+    gateBtn.disabled = false;
+    gateBtn.textContent = "ลองอีกครั้ง";
+    gateTitle.textContent = "โหลด AI ไม่สำเร็จ";
+    gateText.textContent = "เช็กอินเทอร์เน็ตแล้วกดลองอีกครั้ง";
+    return;
+  }
+  ready = true;
+  $("gatePanel").hidden = true;
+}
+async function makeTask(Task, files, opts) {
+  try { return await Task.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "GPU" } }); }
+  catch { return await Task.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "CPU" } }); }
+}
+
+const visOf = (q) => {
+  if (q.x < -0.02 || q.x > 1.02 || q.y < -0.02 || q.y > 1.02) return 0;
+  return q.visibility === undefined || q.visibility === null ? 1 : q.visibility;
+};
+
+function smoothBody(p, pts) {
+  if (!p.lm || p.lm.length !== pts.length) { p.lm = pts.map((q) => q.slice()); return p.lm; }
+  p.lm = p.lm.map((o, i) => {
+    const q = pts[i], a = q[3] > 0.5 ? 0.6 : 0.3;
+    return [o[0] + a * (q[0] - o[0]), o[1] + a * (q[1] - o[1]), q[2], o[3] + 0.5 * (q[3] - o[3])];
+  });
+  return p.lm;
+}
+
+// จับคู่คนในเฟรมนี้กับคนเฟรมก่อน (จากกลางไหล่) ให้เลขและค่าที่เกลี่ยไว้ไม่สลับคน
+function trackPeople(bodies) {
+  const used = new Set(), ids = [];
+  for (const b of bodies) {
+    const cx = (b[11][0] + b[12][0]) / 2, cy = (b[11][1] + b[12][1]) / 2;
+    let best = null, bestD = 0.2 * W;
+    for (const [id, p] of people) {
+      if (used.has(id)) continue;
+      const d = Math.hypot(p.cx - cx, p.cy - cy);
+      if (d < bestD) { bestD = d; best = id; }
+    }
+    if (best === null) { best = nextPersonId++; people.set(best, { ema: 0, lm: null, cx, cy, seen: 0 }); }
+    const p = people.get(best);
+    p.cx = cx; p.cy = cy; p.seen = 0;
+    used.add(best); ids.push(best);
+  }
+  for (const [id, p] of people) if (!used.has(id) && ++p.seen > 30) people.delete(id);
+  return ids;
+}
+
+function boxOf(points, pad) {
+  const xs = [], ys = [];
+  for (const q of points) if (q[3] === undefined || q[3] > 0.5) { xs.push(q[0]); ys.push(q[1]); }
+  if (!xs.length) return null;
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const px = (x1 - x0) * pad + 10, py = (y1 - y0) * pad + 10;
+  return [Math.max(0, x0 - px), Math.max(0, y0 - py * 1.6), Math.min(W, x1 + px) - Math.max(0, x0 - px), Math.min(H, y1 + py) - Math.max(0, y0 - py * 1.6)];
+}
+
+// ---------------------------------------------------------------- ข้อมูลทดสอบ (?demo)
+let demoCases = null;
+async function loadDemo() {
+  try { demoCases = await (await fetch("dev/fixtures.json")).json(); } catch { demoCases = []; }
+}
+function demoFrame(key) {
+  const c = demoCases?.find((x) => x.name === key + "#0") || demoCases?.find((x) => x.name === key.replace("thumbs_up", "thumbs") + "#0");
+  const bodies = [], hands = [];
+  for (let n = 0; n < DEMO; n++) {
+    const dx = (n - (DEMO - 1) / 2) * 420;
+    if (c && c.body) {
+      bodies.push(c.body.map((q) => [q[0] * 1.3 + W / 2 + dx, q[1] * 1.3 + H * 0.95, 0, q[3]]));
+    }
+    if (c && c.hands && c.kind === "hand") for (const h of c.hands) hands.push(h.map((q) => [q[0] * 1.2 + W / 2 - 360 + dx, q[1] * 1.2 + 20, q[2]]));
+  }
+  return { bodies, hands };
+}
+
+// ---------------------------------------------------------------- ทีละเฟรม
+let lastView = null, lastVideoTime = -1;
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (DEMO) {
+    if (!demoCases) return;
+    if (clock() - (frame.t || 0) < 0.1) return;
+    frame.t = clock();
+    step(null);
+  } else if (ready && video && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    step(performance.now());
+  }
+}
+
+function step(ts) {
+  const now = clock();
+  if (G.state === "read" && now - G.tRead >= READ_TIME) { G.state = "play"; G.t0 = now; }
+  const playing = G.state === "play";
+  const key = G.order.length && G.i < G.order.length ? G.order[G.i] : (G.set === "hand" ? "big_heart" : "b_head_heart");
+  const info = INFO[key];
+  setMarks();
+  const needHands = info.set === "hand" || info.sign;
+  if (needHands && !handAI && !handLoading && !DEMO) { /* โหลดไม่สำเร็จ: ท่ามือจะไม่ผ่าน */ }
+
+  // 1) หาคนและมือ
+  let bodies = [], hands = [];
+  if (DEMO) ({ bodies, hands } = demoFrame(key));
+  else {
+    const pr = poseAI.detectForVideo(video, ts);
+    bodies = (pr.landmarks || []).map((lm) => lm.map((q) => [q.x * W, q.y * H, q.z * W, visOf(q)]));
+    if (needHands && handAI) {
+      const hr = handAI.detectForVideo(video, ts);
+      hands = (hr.landmarks || []).map((lm) => lm.map((q) => [q.x * W, q.y * H, q.z * W]));
+    }
+  }
+  // นับเฉพาะคนที่กล้องเห็นหัวกับไหล่ชัด และไม่เล็กเกินไป (คนไกลๆ / รูปบนผนัง)
+  bodies = bodies.filter((b) => Math.min(b[0][3], b[11][3], b[12][3]) > 0.5 && Math.hypot(b[11][0] - b[12][0], b[11][1] - b[12][1]) > 0.04 * W);
+  const ids = trackPeople(bodies);
+  const persons = bodies.map((b, n) => ({ id: ids[n], body: smoothBody(people.get(ids[n]), b), hands: [] }));
+
+  // 2) แจกมือให้เจ้าของ (ข้อมือที่ใกล้ข้อมือของคนนั้นที่สุด)
+  const spare = [];
+  for (const h of hands) {
+    let best = null, bestD = Infinity;
+    for (const p of persons) {
+      const S = Math.hypot(p.body[11][0] - p.body[12][0], p.body[11][1] - p.body[12][1]);
+      for (const wi of [15, 16]) {
+        const d = Math.hypot(p.body[wi][0] - h[0][0], p.body[wi][1] - h[0][1]) / S;
+        if (d < 0.9 && d < bestD) { bestD = d; best = p; }
+      }
+    }
+    if (best) best.hands.push(h); else spare.push(h);
+  }
+  if (persons.length === 1) persons[0].hands.push(...spare);
+  else if (!persons.length && spare.length && info.set === "hand") persons.push({ id: 0, body: null, hands: spare });
+
+  // 3) ตรวจทีละคน
+  const results = [];
+  for (const p of persons) {
+    const v = info.set === "body" ? judgeBody(key, p.body, p.hands) : judgeHand(key, p.hands);
+    const st = people.get(p.id);
+    let score = v.score;
+    if (st) { st.ema = st.ema * 0.6 + v.score * 0.4; score = st.ema; }
+    const pts = p.body || p.hands.flat().map((q) => [q[0], q[1], 0, 1]);
+    results.push({ ...p, ok: v.ok, score: Math.round(score), hint: v.hint, box: boxOf(pts, p.body ? 0.08 : 0.15) });
+  }
+  results.sort((a, b) => (b.box ? b.box[0] : 0) - (a.box ? a.box[0] : 0));    // เรียงจากซ้ายของจอ (ภาพกลับด้านเหมือนกระจก)
+  results.forEach((r, n) => { r.n = n + 1; });
+
+  const total = results.length;
+  const need = total ? Math.max(1, Math.ceil(NEED_SHARE * total - 1e-9)) : 1;
+  const right = results.filter((r) => r.ok).length;
+  const groupOk = total > 0 && right >= need;
+
+  // 4) เดินเกม
+  if (playing) {
+    if (groupOk) {
+      G.since = G.since ?? now;
+      if (now - G.since >= HOLD) {
+        const left = Math.max(0, ROUND_TIME - (now - G.t0));
+        G.streak++; G.cleared++;
+        G.gain = (100 + Math.floor(left * 5) + 20 * (G.streak - 1)) * Math.max(1, right);
+        G.points += G.gain;
+        G.state = "pass"; G.shown = now;
+      }
+    } else G.since = null;
+    if (G.state === "play" && now - G.t0 > ROUND_TIME) { G.streak = 0; G.state = "timeout"; G.shown = now; }
+  } else if (G.state === "pass" && now - G.shown > PASS_SHOW) advance();
+  else if (G.state === "timeout" && now - G.shown > PASS_SHOW + 0.8) { G.skipped++; advance(); }
+
+  let hint;
+  if (!total) hint = info.set === "body" ? "ยืนให้กล้องเห็นตัวตั้งแต่หัวถึงเอว" : "ยกมือขึ้นมาให้กล้องเห็น";
+  else if (groupOk) hint = "ใช่เลย ค้างไว้อีกนิด";
+  else {
+    const worst = results.filter((r) => !r.ok).sort((a, b) => a.score - b.score)[0];
+    hint = (total > 1 ? `คนที่ ${worst.n}: ` : "") + (worst.hint || "ใกล้แล้ว");
+  }
+  lastView = {
+    key, info, results, total, need, right, groupOk, hint,
+    score: total ? Math.min(100, Math.round(results.reduce((s, r) => s + r.score, 0) / total)) : 0,
+    hold: G.since ? Math.min(1, (now - G.since) / HOLD) : 0,
+    timeLeft: G.state === "play" ? Math.max(0, ROUND_TIME - (now - G.t0)) : 0,
+    readLeft: G.state === "read" ? Math.max(0, Math.ceil(READ_TIME - (now - G.tRead))) : 0,
+  };
+  draw(lastView);
+  render(lastView);
+}
+
+// ---------------------------------------------------------------- วาดภาพกล้อง + โครงคน
+const canvas = $("view"), ctx = canvas.getContext("2d");
+const HB = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const BB = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[0,11],[0,12]];
+const JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24];
+
+function draw(v) {
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const X = (x) => W - x;           // ภาพกลับด้านเหมือนส่องกระจก
+  ctx.save();
+  if (video && !DEMO) { ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); }
+  else { ctx.fillStyle = "#3a4b5c"; ctx.fillRect(0, 0, W, H); }
+  ctx.restore();
+  const lw = Math.max(3, W / 300);
+  ctx.lineCap = "round";
+  for (const r of v.results) {
+    const col = r.ok ? "#4f9a6a" : "#e08a3c";
+    if (r.body) {
+      ctx.strokeStyle = col; ctx.lineWidth = lw * 1.6; ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      for (const [a, b] of BB) {
+        const p = r.body[a], q = r.body[b];
+        if (p[3] < 0.5 || q[3] < 0.5) continue;
+        ctx.moveTo(X(p[0]), p[1]); ctx.lineTo(X(q[0]), q[1]);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1; ctx.fillStyle = "#fff"; ctx.lineWidth = lw * 0.8;
+      for (const j of JOINTS) {
+        const p = r.body[j];
+        if (p[3] < 0.5) continue;
+        ctx.beginPath(); ctx.arc(X(p[0]), p[1], lw * 1.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+    for (const h of r.hands) {
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      for (const [a, b] of HB) { ctx.moveTo(X(h[a][0]), h[a][1]); ctx.lineTo(X(h[b][0]), h[b][1]); }
+      ctx.stroke();
+      ctx.globalAlpha = 1; ctx.fillStyle = "#fff";
+      for (let t = 0; t < 21; t++) { ctx.beginPath(); ctx.arc(X(h[t][0]), h[t][1], t % 4 === 0 ? lw * 1.4 : lw, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    }
+    if (r.box) {
+      const [bx, by, bw, bh] = r.box, x = X(bx + bw);
+      ctx.strokeStyle = col; ctx.lineWidth = lw * 0.7;
+      roundRect(x, by, bw, bh, 12); ctx.stroke();
+      const label = `คนที่ ${r.n}` + (r.ok ? "  ถูก" : `  ${r.score}%`);
+      const fs = Math.max(18, W / 55);
+      ctx.font = `700 ${fs}px Anuphan, "Leelawadee UI", sans-serif`;
+      const tw = ctx.measureText(label).width + fs;
+      ctx.fillStyle = col;
+      roundRect(x + 8, by + 8, tw, fs * 1.6, fs * 0.8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.textBaseline = "middle";
+      ctx.fillText(label, x + 8 + fs / 2, by + 8 + fs * 0.82);
+    }
+  }
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+// ---------------------------------------------------------------- หน้าจอ
+const imgOf = (key) => `img/${key}.png`;
+const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
+let teamsDrawn = "", gridDrawn = "";
+
+function render(v) {
+  const st = G.state;
+  const key = v ? v.key : (G.set === "hand" ? "big_heart" : "b_head_heart");
+  const info = INFO[key];
+
+  setText($("stRound"), G.order.length ? `${Math.min(G.i + 1, G.order.length)}/${G.order.length}` : `1/${SETS[G.set].length}`);
+  setText($("stPoints"), String(G.points));
+  setText($("stStreak"), String(G.streak));
+  setText($("stTeam"), team(T.current)?.name || "ยังไม่เลือก");
+
+  setText($("poseName"), info.name);
+  const src = imgOf(key);
+  if (!$("poseImg").src.endsWith(src)) $("poseImg").src = src;
+  setText($("poseBadge"), info.set === "body" ? "ให้เห็นถึงเอว" : info.hands === 2 ? "ใช้สองมือ" : "ใช้มือเดียว");
+  setText($("poseDesc"), info.desc);
+  const good = v && v.groupOk && st === "play";
+  $("hintBox").classList.toggle("good", !!good);
+  setText($("hintText"), !v ? (ready || DEMO ? "-" : "รอกล้อง...") : st === "read" ? "อ่านคำอธิบาย แล้วเตรียมทำท่า" : st === "play" ? v.hint : "-");
+
+  // แถบเวลา คะแนน
+  $("timeFill").style.width = `${v && st === "play" ? (100 * v.timeLeft) / ROUND_TIME : 0}%`;
+  $("timeFill").classList.toggle("low", !!(v && v.timeLeft < 8));
+  const sc = v && st === "play" ? v.score : 0;
+  setText($("scoreNum"), `${sc}%`);
+  const col = sc >= 88 ? "var(--sage)" : sc >= 60 ? "var(--orange)" : "var(--coral)";
+  $("scoreNum").style.color = v ? col : "var(--muted)";
+  $("scoreFill").style.width = `${sc}%`; $("scoreFill").style.background = col;
+  $("holdFill").style.width = `${v ? v.hold * 100 : 0}%`;
+  show($("posePill"), st === "play");
+  setText($("posePill"), "ท่า: " + info.name);
+  const crowd = $("crowd");
+  show(crowd, !!v && st === "play");
+  if (v) {
+    setText(crowd, v.total === 0 ? "ยังไม่เห็นใคร" : `ถูก ${v.right}/${v.total} คน · ต้องถูก ${v.need}`);
+    crowd.classList.toggle("ok", v.groupOk);
+  }
+
+  // นับถอยหลัง / ผล / เมนู
+  show($("readPanel"), st === "read");
+  if (st === "read") { setText($("readPose"), info.name); setText($("readDesc"), info.desc); setText($("readNum"), String(v ? v.readLeft : READ_TIME)); }
+  show($("resultPanel"), st === "pass" || st === "timeout");
+  $("resultPanel").classList.toggle("timeout", st === "timeout");
+  setText($("resultTitle"), st === "pass" ? "ถูกต้อง!" : "หมดเวลา");
+  setText($("resultSub"), st === "pass" ? (v && v.total > 1 ? `ถูก ${v.right}/${v.total} คน · ` : "") + `+${G.gain} คะแนน` + (G.streak > 1 ? ` · ต่อเนื่อง ${G.streak} ท่า` : "") : "ไปท่าต่อไป");
+
+  show($("menuPanel"), st === "ready" || st === "done");
+  if (st === "ready" || st === "done") {
+    setText($("menuTitle"), st === "done" ? "จบเกม" : "พร้อมไหม?");
+    const tn = team(T.current)?.name;
+    setText($("menuSub"), st === "done"
+      ? (tn && !G.single ? `ทีม ${tn} · ` : "") + `ทำได้ ${G.cleared} ท่า · ข้าม ${G.skipped} ท่า · คะแนน ${G.points}` + (!G.single && G.points > 0 && G.points >= (BEST[G.set] || 0) ? " (สถิติใหม่)" : "")
+      : !T.teams.length ? "เพิ่มชื่อทีมที่แถบด้านล่างก่อน แล้วกดเริ่มเกม (เล่นแบบไม่มีทีมก็ได้)"
+      : (G.set === "hand" ? "10 ท่ามือ" : "20 ท่าครึ่งตัว (ให้กล้องเห็นถึงเอว)") + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
+    setText($("startBtn"), st === "done" ? "เล่นอีกครั้ง" : "เริ่มเกม");
+    for (const b of $("setSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.set === G.set);
+    for (const b of $("levelSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.level === G.level);
+    if (gridDrawn !== G.set) {
+      gridDrawn = G.set;
+      $("poseGrid").innerHTML = "";
+      for (const q of SETS[G.set]) {
+        const b = document.createElement("button");
+        b.innerHTML = `<img alt="" src="${imgOf(q.key)}"><span></span>`;
+        b.querySelector("span").textContent = q.name;
+        b.onclick = () => command("pick:" + q.key);
+        $("poseGrid").appendChild(b);
+      }
+    }
+  }
+
+  // คะแนนรวมทีม
+  show($("boardPanel"), st === "board");
+  const sorted = [...T.teams].sort((a, b) => b.total - a.total);
+  if (st === "board") {
+    setText($("boardSub"), !sorted.length ? "ยังไม่มีทีม กด \"+ เพิ่มทีม\" ด้านล่าง" : sorted[0].total > 0 ? `ทีมที่นำอยู่: ${sorted[0].name}` : "ยังไม่มีทีมไหนได้คะแนน");
+    const html = sorted.map((t, n) => {
+      const lead = n === 0 && t.total > 0;
+      return `<li class="${lead ? "lead" : ""}"><span class="rank">${n + 1}</span><span class="tname"><b></b><small>เล่น ${t.games} รอบ${t.games ? " · รอบล่าสุด " + t.last : ""}</small></span><span class="ttotal">${t.total}</span></li>`;
+    }).join("");
+    if ($("boardList").dataset.html !== html + JSON.stringify(sorted.map((t) => t.name))) {
+      $("boardList").innerHTML = html;
+      $("boardList").dataset.html = html + JSON.stringify(sorted.map((t) => t.name));
+      [...$("boardList").querySelectorAll("b")].forEach((b, n) => { b.textContent = sorted[n].name + (n === 0 && sorted[n].total > 0 ? "  ·  ชนะ" : ""); });
+    }
+  }
+
+  // แถบทีม
+  const canPick = ["ready", "done", "board"].includes(st);
+  const sig = JSON.stringify([T, canPick]);
+  if (sig !== teamsDrawn) {
+    teamsDrawn = sig;
+    const box = $("teamChips");
+    box.innerHTML = "";
+    for (const t of T.teams) {
+      const b = document.createElement("button");
+      b.className = "teamChip" + (t.id === T.current ? " on" : "");
+      b.innerHTML = "<b></b><span></span>";
+      b.querySelector("b").textContent = t.name;
+      b.querySelector("span").textContent = t.total;
+      b.disabled = !canPick && t.id !== T.current;
+      b.onclick = () => command("team_pick:" + t.id);
+      box.appendChild(b);
+    }
+  }
+  setText($("modeText"), G.single ? "โหมดฝึกท่าเดียว" : G.level === "easy" ? "ความเข้ม: สบายๆ" : "ความเข้ม: ต้องเป๊ะ");
+  show($("boardBtn"), ["ready", "done"].includes(st));
+  show($("resetBtn"), ["ready", "done", "board"].includes(st));
+  show($("skipBtn"), st === "play" || st === "read");
+  show($("menuBtn"), st !== "ready");
+}
+
+// ---------------------------------------------------------------- ปุ่ม
+$("startBtn").onclick = () => command("start");
+$("setSeg").onclick = (e) => { const b = e.target.closest("button"); if (b) { command("set:" + b.dataset.set); } };
+$("levelSeg").onclick = (e) => { const b = e.target.closest("button"); if (b) command(b.dataset.level); };
+$("skipBtn").onclick = () => command("skip");
+$("menuBtn").onclick = () => command("menu");
+$("boardBtn").onclick = () => command("board");
+let armTimer = 0;
+$("resetBtn").onclick = () => {
+  const b = $("resetBtn");
+  if (b.classList.contains("armed")) { clearTimeout(armTimer); b.classList.remove("armed"); b.textContent = "รีเซ็ตเกม"; command("reset_all"); return; }
+  b.classList.add("armed"); b.textContent = "กดอีกครั้งเพื่อล้างทั้งหมด";
+  armTimer = setTimeout(() => { b.classList.remove("armed"); b.textContent = "รีเซ็ตเกม"; }, 4000);
+};
+$("addTeamBtn").onclick = () => { $("addPanel").hidden = false; $("nameInput").value = ""; $("nameInput").focus(); };
+$("addCancel").onclick = () => { $("addPanel").hidden = true; };
+$("addPanel").onclick = (e) => { if (e.target === $("addPanel")) $("addPanel").hidden = true; };
+$("addForm").onsubmit = (e) => {
+  e.preventDefault();
+  const n = $("nameInput").value.trim();
+  if (!n) return;
+  command("team_add:" + n);
+  $("addPanel").hidden = true;
+};
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("addPanel").hidden = true; });
+$("gateBtn").onclick = () => openCamera();
+
+// ---------------------------------------------------------------- เริ่ม
+if (DEMO) { await loadDemo(); ready = true; }
+else $("gatePanel").hidden = false;
+render(null);
+requestAnimationFrame(frame);
+window.__pg = { G, T: () => T, command, view: () => lastView };   // ไว้ตรวจตอนทดสอบ

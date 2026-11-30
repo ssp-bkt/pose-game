@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=12";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=14";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
@@ -199,18 +199,40 @@ function photoFile(p, n, teamName) {
 
 // ---------------------------------------------------------------- สถิติการใช้งาน (เก็บในเครื่องนี้ ไม่หายตอนรีเซ็ตเกม)
 let STATS = load("pg-stats", { games: 0, teams: 0, best: 0, bestTeam: "", bestDate: "" });
+
+// ตัวนับรวมทุกเครื่อง: บริการนับฟรี Abacus (ตัวเดียวกับเว็บโฟโต้บูธ)
+// ส่งแค่การนับ +1 ตอนจบเกม ไม่ส่งรูปหรือข้อมูลอื่น นับเฉพาะบนเว็บจริง (github.io) ไม่นับตอนทดสอบ
+const COUNT_URL = "https://abacus.jasoncameron.dev", COUNT_NS = "ssp-pose-game";
+const countLive = () => /github\.io$/.test(location.hostname) && !DEMO;
+let allGames = null;                 // จำนวนรอบที่ทุกคนเล่นไปแล้ว (null = ยังไม่รู้ / ต่อไม่ได้)
+function cfetch(u) { const ac = new AbortController(); setTimeout(() => ac.abort(), 8000); return fetch(u, { signal: ac.signal }); }
+async function loadAllGames() {
+  try {
+    const r = await cfetch(`${COUNT_URL}/get/${COUNT_NS}/games`);
+    if (r.status === 404) allGames = 0;               // ยังไม่เคยมีใครเล่นจบ
+    else if (r.ok) { const j = await r.json(); if (typeof j.value === "number") allGames = j.value; }
+  } catch { /* ต่อไม่ได้: ไม่แสดงตัวเลข */ }
+  render(lastView);
+}
+function countGame() {
+  if (!countLive()) return;
+  cfetch(`${COUNT_URL}/hit/${COUNT_NS}/games`).then((r) => r.ok && r.json())
+    .then((j) => { if (j && typeof j.value === "number") { allGames = j.value; render(lastView); } }).catch(() => {});
+}
+
 function statsHtml() {
   const s = STATS;
-  return `<div class="stat"><span>เล่นไปแล้ว</span><b>${s.games}</b> เกม</div>`
+  return `<div class="stat all"><span>ทุกคนเล่นไปแล้ว</span><b>${allGames === null ? "–" : allGames.toLocaleString("en-US")}</b> รอบ<small class="muted2">รวมทุกเครื่อง</small></div>`
+    + `<div class="stat"><span>เครื่องนี้เล่นไป</span><b>${s.games}</b> รอบ</div>`
     + `<div class="stat"><span>ทีมที่ร่วมเล่น</span><b>${s.teams}</b> ทีม</div>`
-    + `<div class="stat"><span>คะแนนสูงสุดที่เคยทำได้</span><b>${s.best}</b><small></small></div>`;
+    + `<div class="stat"><span>คะแนนสูงสุดที่เคยทำได้</span><b>${s.best}</b><small class="bestBy"></small></div>`;
 }
 function fillStats(el) {
-  const sig = JSON.stringify(STATS);
+  const sig = JSON.stringify([STATS, allGames]);
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.innerHTML = statsHtml();
-  el.querySelector("small").textContent = STATS.bestTeam ? `${STATS.bestTeam}${STATS.bestDate ? " · " + STATS.bestDate : ""}` : "ยังไม่มี";
+  el.querySelector(".bestBy").textContent = STATS.bestTeam ? `${STATS.bestTeam}${STATS.bestDate ? " · " + STATS.bestDate : ""}` : "ยังไม่มี";
 }
 // ชื่อไฟล์ = ชื่อเกม + ชื่อทีม (+ ลำดับและชื่อท่า)
 const GAME_NAME = "ทำท่าตามให้เป๊ะ";
@@ -290,6 +312,7 @@ function advance() {
     G.record = false;
     if (!G.single) {
       STATS.games++;
+      countGame();                                   // ตัวนับรวมทุกเครื่อง
       if (G.points > STATS.best) {
         Object.assign(STATS, { best: G.points, bestTeam: t ? teamLabel(t.name) : "ไม่มีทีม", bestDate: thaiDate() });
         G.record = true;
@@ -854,6 +877,7 @@ $("saveAllBtn").onclick = async () => {
 // ---------------------------------------------------------------- เริ่ม
 if (DEMO) { await loadDemo(); ready = true; setInterval(() => step(null), 100); }
 else $("gatePanel").hidden = false;
+loadAllGames();
 // โหลดฟอนต์ที่ใช้วาดรูปรวมไว้ก่อน รูปรวมตอนจบเกมจะได้เสร็จเร็ว
 try {
   for (const w of [200, 300, 400, 500]) document.fonts.load(`${w} 40px "IBM Plex Sans Thai"`, "ทีมกขค 0123456789,.");

@@ -167,6 +167,8 @@ h1 .by {
 .stat:last-child { border-right: 0; }
 .stat span { display: block; font-size: 11px; color: var(--muted); letter-spacing: .04em; }
 .stat b { font-size: 26px; font-weight: 300; font-variant-numeric: tabular-nums; }
+.stat small.muted2 { color: var(--muted); }
+.stat.all b { color: var(--pink); }
 .stat small { display: block; font-size: 12px; color: var(--pink); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------- รูป */
@@ -257,7 +259,10 @@ a.ghost { text-decoration: none; }
   .readDesc { font-size: 21px; }
   .stat { min-width: 0; flex: 1; padding: 8px 12px; }
   .board { inset: 12px 14px; }
-  .stat { padding: 8px 10px; }
+  .statsRow { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .stat { padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .stat:nth-child(odd) { border-right: 1px solid var(--line); }
+  .stat:nth-last-child(-n+2) { border-bottom: 0; }
   .stat b { font-size: 21px; }
   .stat span { font-size: 10px; }
   .stat small { max-width: 110px; }

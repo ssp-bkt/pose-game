@@ -40,13 +40,14 @@ const G = {
 };
 
 const team = (id) => T.teams.find((t) => t.id === id) || null;
+const teamLabel = (name) => (name.startsWith("ทีม") ? name : "ทีม " + name);   // ไม่ให้ขึ้น "ทีม ทีม..."
 
 // ---------------------------------------------------------------- รูปตอนทำท่าถูก
 // เก็บไว้ในหน่วยความจำของหน้าเว็บนี้เท่านั้น (ปิดหรือรีเฟรชหน้าแล้วหาย ไม่ถูกส่งไปไหน)
 let gamePhotos = [];                 // รูปของเกมที่กำลังเล่น / เพิ่งจบ
 const teamPhotos = new Map();        // team id -> รูปของเกมล่าสุดของทีมนั้น
 const snapCanvas = document.createElement("canvas");
-function snap(key) {
+function snap(key, ok = true) {
   const scale = Math.min(1, 1280 / W);
   snapCanvas.width = Math.round(W * scale); snapCanvas.height = Math.round(H * scale);
   const g = snapCanvas.getContext("2d");
@@ -54,20 +55,132 @@ function snap(key) {
   if (video && !DEMO) { g.translate(snapCanvas.width, 0); g.scale(-1, 1); g.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height); }
   else g.drawImage(canvas, 0, 0, snapCanvas.width, snapCanvas.height);
   g.restore();
-  const entry = { key, name: INFO[key].name, url: "" };
+  const entry = { key, name: INFO[key].name, ok, url: "" };
   gamePhotos.push(entry);
   snapCanvas.toBlob((b) => { if (b) { entry.url = URL.createObjectURL(b); galleryDrawn = ""; boardDrawn = ""; render(lastView); } }, "image/jpeg", 0.88);
 }
-function photoFile(p, n) {
-  const who = team(T.current)?.name || "pose-game";
-  return `${who}-${String(n + 1).padStart(2, "0")}-${p.name}.jpg`.replace(/[\\/:*?"<>|]/g, "");
+// ---------------------------------------------------------------- รูปรวม: ทุกท่าในภาพเดียว พร้อมชื่อทีม
+let gameCollage = null;              // { url, name } ของเกมที่เพิ่งจบ
+const teamCollage = new Map();       // team id -> รูปรวมของเกมล่าสุด
+function loadImg(url) {
+  return new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = url; });
 }
-function openPhoto(p, n) {
+async function makeCollage(photos, title, sub) {
+  // รอให้รูปท่าสุดท้ายแปลงไฟล์เสร็จ (ใช้เวลาไม่ถึงวินาที)
+  for (let k = 0; k < 40 && photos.some((p) => !p.url); k++) await new Promise((r) => setTimeout(r, 50));
+  const list = photos.filter((p) => p.url);
+  if (!list.length) return null;
+  try { await Promise.all([document.fonts.load("700 64px Anuphan", "ทีม"), document.fonts.load("400 28px Anuphan", "ทีม")]); } catch { /* ใช้ฟอนต์สำรอง */ }
+  const imgs = await Promise.all(list.map((p) => loadImg(p.url)));
+  const n = list.length;
+  const cols = n <= 2 ? n : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5;
+  const rows = Math.ceil(n / cols);
+  const CW = 1600, pad = 48, gap = 24, cap = 56, headH = 190, footH = 70;
+  const cellW = (CW - pad * 2 - gap * (cols - 1)) / cols;
+  const ratio = imgs[0] ? imgs[0].height / imgs[0].width : 0.75;
+  const photoH = Math.round(cellW * ratio), cellH = photoH + cap;
+  const CH = Math.round(headH + rows * cellH + (rows - 1) * gap + footH);
+  const c = document.createElement("canvas");
+  c.width = CW; c.height = CH;
+  const g = c.getContext("2d");
+  const font = (w, px) => `${w} ${px}px Anuphan, "Leelawadee UI", sans-serif`;
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+
+  g.fillStyle = "#eef4f9"; g.fillRect(0, 0, CW, CH);
+  g.fillStyle = "#e0678e"; g.fillRect(0, 0, CW, 14);
+  // หัวใจโลโก้
+  g.fillStyle = "#e0678e"; rr(pad, 52, 92, 92, 22); g.fill();
+  g.fillStyle = "#fff"; g.beginPath();
+  const hx = pad + 46, hy = 102, s = 26;
+  g.moveTo(hx, hy + s * 0.75);
+  g.bezierCurveTo(hx - s * 1.3, hy - s * 0.1, hx - s * 0.6, hy - s * 1.05, hx, hy - s * 0.35);
+  g.bezierCurveTo(hx + s * 0.6, hy - s * 1.05, hx + s * 1.3, hy - s * 0.1, hx, hy + s * 0.75);
+  g.fill();
+  g.textBaseline = "alphabetic";
+  g.fillStyle = "#1f2e3d"; g.font = font(700, 64);
+  let t = title;
+  while (g.measureText(t).width > CW - pad * 2 - 130 && t.length > 4) t = t.slice(0, -2);
+  if (t !== title) t += "…";
+  g.fillText(t, pad + 118, 108);
+  g.fillStyle = "#6a7f93"; g.font = font(400, 28);
+  g.fillText(sub, pad + 120, 150);
+
+  list.forEach((p, i) => {
+    const col = i % cols, row = Math.floor(i / cols);
+    // แถวสุดท้ายที่ไม่เต็ม: จัดไว้ตรงกลาง
+    const inRow = row === rows - 1 ? n - row * cols : cols;
+    const x = pad + (CW - pad * 2 - (inRow * cellW + (inRow - 1) * gap)) / 2 + col * (cellW + gap);
+    const y = headH + row * (cellH + gap);
+    g.fillStyle = "#fff"; rr(x, y, cellW, cellH, 16); g.fill();
+    g.strokeStyle = "#d5e3ef"; g.lineWidth = 2; g.stroke();
+    const im = imgs[i];
+    if (im) {
+      g.save(); rr(x + 8, y + 8, cellW - 16, photoH - 8, 10); g.clip();
+      g.drawImage(im, x + 8, y + 8, cellW - 16, photoH - 8);
+      g.restore();
+    }
+    g.fillStyle = "#e0678e"; g.font = font(700, 26);
+    const num = `${i + 1}`;
+    g.fillText(num, x + 16, y + photoH + 38);
+    // ป้าย ผ่าน / ไม่ผ่าน ชิดขวา
+    const tag = p.ok === false ? "ไม่ผ่าน" : "ผ่าน";
+    g.font = font(700, 20);
+    const tw = g.measureText(tag).width + 22;
+    g.fillStyle = p.ok === false ? "#d0574a" : "#4f9a6a";
+    rr(x + cellW - tw - 12, y + photoH + 14, tw, 32, 16); g.fill();
+    g.fillStyle = "#fff"; g.textAlign = "center";
+    g.fillText(tag, x + cellW - 12 - tw / 2, y + photoH + 37);
+    g.textAlign = "left";
+    g.fillStyle = "#1f2e3d";
+    let label = p.name;
+    g.font = font(700, 26);
+    const lx = x + 22 + g.measureText(num).width;
+    while (g.measureText(label).width > cellW - (lx - x) - tw - 30 && label.length > 2) label = label.slice(0, -1);
+    g.fillText(label, lx + 6, y + photoH + 38);
+  });
+  g.fillStyle = "#6a7f93"; g.font = font(400, 24); g.textAlign = "center";
+  g.fillText("ทำท่าตามให้เป๊ะ · ssp-bkt.github.io/pose-game", CW / 2, CH - 28);
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+  return blob ? { url: URL.createObjectURL(blob), name: title } : null;
+}
+function thaiDate() {
+  try { return new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" }); } catch { return ""; }
+}
+
+function photoFile(p, n, teamName) {
+  return cleanName(`${GAME_NAME}-${whoName(teamName)}-${String(n + 1).padStart(2, "0")}-${p.name}${p.ok === false ? "-ไม่ผ่าน" : ""}.jpg`);
+}
+
+// ---------------------------------------------------------------- สถิติการใช้งาน (เก็บในเครื่องนี้ ไม่หายตอนรีเซ็ตเกม)
+let STATS = load("pg-stats", { games: 0, teams: 0, best: 0, bestTeam: "", bestDate: "" });
+function statsHtml() {
+  const s = STATS;
+  return `<div class="stat"><span>เล่นไปแล้ว</span><b>${s.games}</b> เกม</div>`
+    + `<div class="stat"><span>ทีมที่ร่วมเล่น</span><b>${s.teams}</b> ทีม</div>`
+    + `<div class="stat"><span>คะแนนสูงสุดที่เคยทำได้</span><b>${s.best}</b><small></small></div>`;
+}
+function fillStats(el) {
+  const sig = JSON.stringify(STATS);
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.innerHTML = statsHtml();
+  el.querySelector("small").textContent = STATS.bestTeam ? `${STATS.bestTeam}${STATS.bestDate ? " · " + STATS.bestDate : ""}` : "ยังไม่มี";
+}
+// ชื่อไฟล์ = ชื่อเกม + ชื่อทีม (+ ลำดับและชื่อท่า)
+const GAME_NAME = "ทำท่าตามให้เป๊ะ";
+const cleanName = (s) => s.replace(/[\\/:*?"<>|]/g, "").trim();
+function whoName(teamName) {
+  return teamName || (G.single ? "ฝึกท่า" : team(T.current)?.name) || "ไม่มีทีม";
+}
+function collageFile(teamName) {
+  return cleanName(`${GAME_NAME}-${whoName(teamName)}-รูปรวม.jpg`);
+}
+function openPhoto(p, n, teamName) {
   if (!p.url) return;
   $("photoBig").src = p.url;
-  setText($("photoName"), `${n + 1}. ${p.name}`);
+  setText($("photoName"), n < 0 ? (teamName ? `รูปรวม · ${teamLabel(teamName)}` : p.name) : `${n + 1}. ${p.name}`);
   $("photoSave").href = p.url;
-  $("photoSave").download = photoFile(p, n);
+  $("photoSave").download = n < 0 ? collageFile(teamName) : photoFile(p, n, teamName);
   $("photoPanel").hidden = false;
 }
 function addTeam(name) {
@@ -75,7 +188,10 @@ function addTeam(name) {
   if (!name) return;
   const same = T.teams.find((t) => t.name === name);
   if (same) T.current = same.id;
-  else { const t = { id: T.nextId++, name, total: 0, games: 0, last: 0 }; T.teams.push(t); T.current = t.id; }
+  else {
+    const t = { id: T.nextId++, name, total: 0, games: 0, last: 0 }; T.teams.push(t); T.current = t.id;
+    STATS.teams++; save("pg-stats", STATS);
+  }
   save("pg-teams", T);
 }
 
@@ -93,6 +209,7 @@ function start(which, single = null) {
   Object.assign(G, { set: which, i: 0, points: 0, streak: 0, cleared: 0, skipped: 0, single,
     order: single ? [single] : newOrder(which) });
   gamePhotos = [];          // รูปเก่าของทีมยังอยู่ใน teamPhotos
+  gameCollage = null;
   galleryDrawn = "";
   beginRound();
 }
@@ -111,12 +228,35 @@ function advance() {
       teamPhotos.set(t.id, gamePhotos);
       boardDrawn = "";
     }
+    // รวมรูปทุกท่าเป็นภาพเดียว พร้อมชื่อทีม
+    const photos = gamePhotos, forTeam = t && !G.single ? t.id : null;
+    const title = G.single ? "ฝึกท่า: " + INFO[G.single].name : t ? teamLabel(t.name) : "ทำท่าตามให้เป๊ะ";
+    const sub = `ทำได้ ${G.cleared} ท่า · ${G.points} คะแนน` + (forTeam !== null ? ` · คะแนนรวมทีม ${t.total}` : "") + ` · ${thaiDate()}`;
+    makeCollage(photos, title, sub).then((col) => {
+      if (photos !== gamePhotos) return;          // เริ่มเกมใหม่ไปแล้ว
+      gameCollage = col;
+      if (col && forTeam !== null && team(forTeam)) teamCollage.set(forTeam, col);
+      galleryDrawn = ""; boardDrawn = "";
+      render(lastView);
+    });
     if (!G.single && G.points > (BEST[G.set] || 0)) { BEST[G.set] = G.points; save("pg-best", BEST); }
+    G.record = false;
+    if (!G.single) {
+      STATS.games++;
+      if (G.points > STATS.best) {
+        Object.assign(STATS, { best: G.points, bestTeam: t ? teamLabel(t.name) : "ไม่มีทีม", bestDate: thaiDate() });
+        G.record = true;
+      }
+      save("pg-stats", STATS);
+    }
   } else beginRound();
 }
 function command(c) {
   if (c === "start") start();
-  else if (c === "skip" && ["read", "play", "timeout"].includes(G.state)) { G.skipped++; G.streak = 0; advance(); }
+  else if (c === "skip" && ["read", "play", "timeout"].includes(G.state)) {
+    if (G.state === "play") snap(G.order[G.i], false);      // ไม่ผ่าน: เก็บช็อตสุดท้ายไว้
+    G.skipped++; G.streak = 0; advance();
+  }
   else if (c.startsWith("pick:") && INFO[c.slice(5)]) start(INFO[c.slice(5)].set, c.slice(5));
   else if (c === "easy" || c === "hard") { G.level = c; save("pg-level", c); }
   else if (c === "menu") G.state = "ready";
@@ -129,7 +269,8 @@ function command(c) {
   else if (c === "reset_all") {
     T = { teams: [], current: null, nextId: 1 }; save("pg-teams", T);
     for (const list of [gamePhotos, ...teamPhotos.values()]) for (const p of list) if (p.url) URL.revokeObjectURL(p.url);
-    teamPhotos.clear(); gamePhotos = []; galleryDrawn = ""; boardDrawn = "";
+    for (const col of [gameCollage, ...teamCollage.values()]) if (col) URL.revokeObjectURL(col.url);
+    teamPhotos.clear(); teamCollage.clear(); gamePhotos = []; gameCollage = null; galleryDrawn = ""; boardDrawn = "";
     Object.assign(G, { state: "ready", points: 0, streak: 0, cleared: 0, skipped: 0, order: [], i: 0 });
   }
   render(lastView);
@@ -357,7 +498,7 @@ function step(ts) {
         snap(key);
       }
     } else G.since = null;
-    if (G.state === "play" && now - G.t0 > ROUND_TIME) { G.streak = 0; G.state = "timeout"; G.shown = now; }
+    if (G.state === "play" && now - G.t0 > ROUND_TIME) { G.streak = 0; G.state = "timeout"; G.shown = now; snap(key, false); }
   } else if (G.state === "pass" && now - G.shown > PASS_SHOW) advance();
   else if (G.state === "timeout" && now - G.shown > PASS_SHOW + 0.8) { G.skipped++; advance(); }
 
@@ -462,14 +603,14 @@ function render(v) {
   if (!$("poseImg").src.endsWith(src)) $("poseImg").src = src;
   setText($("poseBadge"), info.set === "body" ? "ให้เห็นถึงเอว" : info.hands === 2 ? "ใช้สองมือ" : "ใช้มือเดียว");
   setText($("poseDesc"), info.desc);
-  const good = v && v.groupOk && st === "play";
+  const good = v && v.groupOk && (st === "play" || st === "read");
   $("hintBox").classList.toggle("good", !!good);
-  setText($("hintText"), !v ? (ready || DEMO ? "-" : "รอกล้อง...") : st === "read" ? "อ่านคำอธิบาย แล้วเตรียมทำท่า" : st === "play" ? v.hint : "-");
+  setText($("hintText"), !v ? (ready || DEMO ? "-" : "รอกล้อง...") : st === "read" ? "ลองทำดูได้เลย: " + v.hint : st === "play" ? v.hint : "-");
 
   // แถบเวลา คะแนน
   $("timeFill").style.width = `${v && st === "play" ? (100 * v.timeLeft) / ROUND_TIME : 0}%`;
   $("timeFill").classList.toggle("low", !!(v && v.timeLeft < 8));
-  const sc = v && st === "play" ? v.score : 0;
+  const sc = v && (st === "play" || st === "read") ? v.score : 0;
   setText($("scoreNum"), `${sc}%`);
   const col = sc >= 88 ? "var(--sage)" : sc >= 60 ? "var(--orange)" : "var(--coral)";
   $("scoreNum").style.color = v ? col : "var(--muted)";
@@ -480,12 +621,17 @@ function render(v) {
   const crowd = $("crowd");
   show(crowd, !!v && st === "play");
   if (v) {
-    setText(crowd, v.total === 0 ? "ยังไม่เห็นใคร" : `ถูก ${v.right}/${v.total} คน · ต้องถูก ${v.need}`);
+    const txt = v.total === 0 ? "ยังไม่เห็นใคร" : `ถูก ${v.right}/${v.total} คน · ต้องถูก ${v.need}`;
+    setText(crowd, txt);
     crowd.classList.toggle("ok", v.groupOk);
+    // ช่วงอ่านท่า: บอกผลสดในแถบคำอธิบาย (ยังไม่นับคะแนน)
+    setText($("readLive"), v.total === 0 ? "ตอนนี้: ยังไม่เห็นใครในกล้อง" : `ตอนนี้: ${txt} · ${v.groupOk ? "ทำได้แล้ว!" : v.hint}`);
+    $("readLive").classList.toggle("ok", v.groupOk);
   }
 
   // นับถอยหลัง / ผล / เมนู
   show($("readPanel"), st === "read");
+  show($("readCount"), st === "read");
   if (st === "read") { setText($("readPose"), info.name); setText($("readDesc"), info.desc); setText($("readNum"), String(v ? v.readLeft : READ_TIME)); }
   show($("resultPanel"), st === "pass" || st === "timeout");
   $("resultPanel").classList.toggle("timeout", st === "timeout");
@@ -497,15 +643,23 @@ function render(v) {
     setText($("menuTitle"), st === "done" ? "จบเกม" : "พร้อมไหม?");
     const tn = team(T.current)?.name;
     setText($("menuSub"), st === "done"
-      ? (tn && !G.single ? `ทีม ${tn} · ` : "") + `ทำได้ ${G.cleared} ท่า · ข้าม ${G.skipped} ท่า · คะแนน ${G.points}` + (!G.single && G.points > 0 && G.points >= (BEST[G.set] || 0) ? " (สถิติใหม่)" : "")
+      ? (tn && !G.single ? `${teamLabel(tn)} · ` : "") + `ทำได้ ${G.cleared} ท่า · ข้าม ${G.skipped} ท่า · คะแนน ${G.points}` + (G.record ? " · สถิติใหม่!" : "")
       : !T.teams.length ? "เพิ่มชื่อทีมที่แถบด้านล่างก่อน แล้วกดเริ่มเกม (เล่นแบบไม่มีทีมก็ได้)"
       : (G.set === "hand" ? "10 ท่ามือ" : "20 ท่าครึ่งตัว (ให้กล้องเห็นถึงเอว)") + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
     setText($("startBtn"), st === "done" ? "เล่นอีกครั้ง" : "เริ่มเกม");
+    fillStats($("menuStats"));
     // รูปของเกมที่เพิ่งจบ
     show($("galleryWrap"), st === "done");
-    const gsig = st === "done" ? gamePhotos.map((p) => p.url).join("|") + gamePhotos.length : "";
+    const gsig = st === "done" ? gamePhotos.map((p) => p.url).join("|") + gamePhotos.length + (gameCollage ? gameCollage.url : "") : "";
     if (st === "done" && gsig !== galleryDrawn) {
       galleryDrawn = gsig;
+      // รูปรวม (ด้านบน) + รูปแยกทีละท่า (ด้านล่าง)
+      const ci = $("collageImg");
+      show(ci, !!gameCollage);
+      if (gameCollage) { ci.src = gameCollage.url; ci.onclick = () => openPhoto({ url: gameCollage.url, name: "รูปรวม" }, -1); }
+      setText($("collageNote"), gamePhotos.length && !gameCollage ? "กำลังรวมรูป..." : gameCollage ? "รูปรวม · กดที่รูปเพื่อดูใหญ่ · ด้านล่างเป็นรูปแยกทีละท่า" : "");
+      show($("saveCollage"), !!gameCollage);
+      if (gameCollage) { $("saveCollage").href = gameCollage.url; $("saveCollage").download = collageFile(); }
       const box = $("gallery");
       box.innerHTML = "";
       if (!gamePhotos.length) box.innerHTML = `<div class="noPhotos">เกมนี้ยังไม่มีรูป (ถ่ายให้อัตโนมัติตอนทำท่าถูก)</div>`;
@@ -513,7 +667,7 @@ function render(v) {
         const b = document.createElement("button");
         b.innerHTML = `<img alt=""><span></span>`;
         if (p.url) b.querySelector("img").src = p.url;
-        b.querySelector("span").textContent = `${n + 1}. ${p.name}`;
+        b.querySelector("span").textContent = `${n + 1}. ${p.name}` + (p.ok === false ? " (ไม่ผ่าน)" : "");
         b.onclick = () => openPhoto(p, n);
         box.appendChild(b);
       });
@@ -536,10 +690,12 @@ function render(v) {
 
   // คะแนนรวมทีม
   show($("boardPanel"), st === "board");
+  if (st === "board") fillStats($("boardStats"));
   const sorted = [...T.teams].sort((a, b) => b.total - a.total);
   if (st === "board") {
     setText($("boardSub"), !sorted.length ? "ยังไม่มีทีม กด \"+ เพิ่มทีม\" ด้านล่าง" : sorted[0].total > 0 ? `ทีมที่นำอยู่: ${sorted[0].name}` : "ยังไม่มีทีมไหนได้คะแนน");
-    const bsig = JSON.stringify(sorted) + [...teamPhotos.values()].map((l) => l.map((p) => p.url).join()).join("|");
+    const bsig = JSON.stringify(sorted) + [...teamPhotos.values()].map((l) => l.map((p) => p.url).join()).join("|")
+      + [...teamCollage.values()].map((c) => c.url).join();
     if (bsig !== boardDrawn) {
       boardDrawn = bsig;
       const list = $("boardList");
@@ -552,15 +708,25 @@ function render(v) {
         li.querySelector("b").textContent = t.name + (lead ? "  ·  ชนะ" : "");
         li.querySelector("small").textContent = `เล่น ${t.games} รอบ` + (t.games ? ` · รอบล่าสุด ${t.last}` : "");
         const photos = teamPhotos.get(t.id) || [];
-        if (photos.length) {
+        const col = teamCollage.get(t.id);
+        if (photos.length || col) {
           const row = document.createElement("div");
           row.className = "thumbs";
+          if (col) {
+            const cb = document.createElement("button");
+            cb.className = "collageThumb";
+            cb.title = "รูปรวม";
+            cb.innerHTML = `<img alt="รูปรวม">`;
+            cb.querySelector("img").src = col.url;
+            cb.onclick = () => openPhoto({ url: col.url, name: "รูปรวม" }, -1, t.name);
+            row.appendChild(cb);
+          }
           photos.forEach((p, k) => {
             const b = document.createElement("button");
             b.title = p.name;
             b.innerHTML = `<img alt="">`;
             if (p.url) b.querySelector("img").src = p.url;
-            b.onclick = () => openPhoto(p, k);
+            b.onclick = () => openPhoto(p, k, t.name);
             row.appendChild(b);
           });
           li.appendChild(row);

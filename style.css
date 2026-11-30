@@ -122,17 +122,30 @@ h1 { margin: 0; font-size: 24px; line-height: 1.2; }
 .poseGrid img { width: 100%; max-width: 72px; aspect-ratio: 1; object-fit: contain; }
 .poseGrid span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
-.read { background: rgba(255, 255, 255, .65); }
-.readInner { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.readTitle { font-size: 22px; color: var(--muted); }
-.readPose { font-size: clamp(36px, 5vw, 64px); font-weight: 700; color: var(--pink); line-height: 1.15; }
-.readDesc {
-  width: 100%; padding: 18px 20px; border-radius: 16px; background: rgba(255, 255, 255, .95); border: 1px solid var(--line);
-  font-size: clamp(26px, 3.4vw, 46px); font-weight: 700; line-height: 1.25;
+/* ช่วงอ่านท่า: ไม่บังกล้อง ผู้เล่นเห็นตัวเองและคะแนนสด */
+.readBar {
+  position: absolute; left: 10px; right: 10px; bottom: 10px; padding: 12px 20px 14px; border-radius: 16px;
+  background: rgba(255, 255, 255, .97); border: 2px solid var(--pink); text-align: center;
+  box-shadow: 0 4px 18px rgba(31, 46, 61, .18);
 }
-.readCount { display: flex; align-items: center; gap: 14px; }
-.readCount b { font-size: 96px; color: var(--blue); line-height: 1; }
-.readCount span { font-size: 24px; text-align: left; line-height: 1.2; }
+.readTop { font-size: clamp(16px, 1.6vw, 22px); color: var(--muted); }
+.readTop b { color: var(--pink); font-size: clamp(22px, 2.4vw, 32px); }
+.readDesc { font-size: clamp(24px, 3vw, 42px); font-weight: 700; line-height: 1.25; color: var(--ink); margin-top: 2px; }
+.readCount {
+  position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 10px;
+  padding: 4px 16px 4px 12px; border-radius: 16px; background: rgba(255, 255, 255, .97); border: 1px solid var(--line);
+}
+.readCount b { font-size: clamp(44px, 5vw, 72px); color: var(--blue); line-height: 1.05; min-width: 1.1em; text-align: center; }
+.readCount span { font-size: clamp(14px, 1.4vw, 18px); text-align: left; line-height: 1.25; color: var(--ink); }
+.readLive { margin-top: 6px; font-size: clamp(15px, 1.5vw, 20px); font-weight: 700; color: var(--orange); }
+.readLive.ok { color: var(--sage); }
+
+/* สถิติการใช้งาน */
+.statsRow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.stat { padding: 8px 14px; border-radius: 12px; background: var(--page); border: 1px solid var(--line); text-align: center; min-width: 110px; }
+.stat span { display: block; font-size: 12px; color: var(--muted); }
+.stat b { font-size: 20px; }
+.stat small { display: block; font-size: 12px; color: var(--pink); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .result { background: rgba(230, 242, 234, .96); }
 .result.timeout { background: rgba(251, 233, 230, .96); }
@@ -182,6 +195,9 @@ h1 { margin: 0; font-size: 24px; line-height: 1.2; }
 .gallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 7px; background: var(--soft); }
 .gallery span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .noPhotos { color: var(--muted); font-size: 14px; }
+.collage { width: 100%; border-radius: 12px; border: 1px solid var(--line); cursor: zoom-in; }
+a.primary { text-decoration: none; display: inline-block; }
+.thumbs .collageThumb img { width: 220px; height: auto; max-height: 180px; object-fit: contain; background: var(--page); }
 .board li { flex-wrap: wrap; }
 .thumbs { flex-basis: 100%; display: flex; gap: 6px; overflow-x: auto; padding-top: 4px; }
 .thumbs button { flex: none; border: 0; padding: 0; background: none; border-radius: 6px; overflow: hidden; }
@@ -212,7 +228,11 @@ a.ghost { text-decoration: none; }
   .scoreNum { width: 80px; font-size: 32px; }
   .menuInner h2, .gateInner h2 { font-size: 30px; }
   .poseGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .readCount b { font-size: 72px; }
+  .readBar { padding: 8px 12px 10px; left: 6px; right: 6px; bottom: 6px; }
+  .readDesc { font-size: 22px; }
+  .readTop b { font-size: 20px; }
+  .readCount { top: 6px; left: 6px; padding: 2px 12px 2px 10px; }
+  .readCount b { font-size: 40px; }
   .resultTitle { font-size: 48px; }
   .bar { justify-content: center; }
 }

@@ -54,6 +54,13 @@
         <canvas id="view"></canvas>
         <div class="posePill" id="posePill" hidden></div>
         <div class="crowd" id="crowd" hidden></div>
+        <!-- ช่วงอ่านท่า: เห็นตัวเองในกล้อง + คำอธิบายตัวใหญ่ด้านล่าง + นับถอยหลังมุมซ้ายบน -->
+        <div class="readCount" id="readCount" hidden><b id="readNum">10</b><span>วินาที<br>แล้วเริ่มนับคะแนน</span></div>
+        <div class="readBar" id="readPanel" hidden>
+          <div class="readTop">อ่านท่านี้ แล้วลองทำดูได้เลย · <b id="readPose"></b></div>
+          <div class="readDesc" id="readDesc"></div>
+          <div class="readLive" id="readLive"></div>
+        </div>
       </div>
       <div class="meter">
         <div class="scoreNum" id="scoreNum">0%</div>
@@ -62,16 +69,6 @@
           <div class="meterNote">ความเหมือนเฉลี่ย · คนที่ถูกต้องถึง 60% แล้วค้างไว้ 1 วินาที
             <span class="holdTrack"><span class="holdFill" id="holdFill"></span></span>
           </div>
-        </div>
-      </div>
-
-      <!-- นับถอยหลังอ่านท่า -->
-      <div class="overlay read" id="readPanel" hidden>
-        <div class="readInner">
-          <div class="readTitle">อ่านท่าตัวอย่างก่อน</div>
-          <div class="readPose" id="readPose"></div>
-          <div class="readDesc" id="readDesc"></div>
-          <div class="readCount"><b id="readNum">10</b><span>วินาที<br>แล้วเริ่มทำท่า</span></div>
         </div>
       </div>
 
@@ -88,9 +85,15 @@
         <div class="menuInner">
           <h2 id="menuTitle">พร้อมไหม?</h2>
           <p class="muted" id="menuSub"></p>
+          <div class="statsRow" id="menuStats"></div>
           <div class="galleryWrap" id="galleryWrap" hidden>
+            <img class="collage" id="collageImg" alt="รูปรวมของทีม" hidden>
+            <div class="muted small" id="collageNote"></div>
+            <div class="seg" id="saveRow">
+              <a class="primary small" id="saveCollage" download>บันทึกรูปรวม</a>
+              <button class="ghost" id="saveAllBtn">บันทึกรูปแยกทั้งหมด</button>
+            </div>
             <div class="gallery" id="gallery"></div>
-            <button class="ghost blue" id="saveAllBtn">บันทึกรูปทั้งหมดลงเครื่อง</button>
           </div>
           <div class="seg" id="setSeg">
             <button data-set="body" class="on">ท่าครึ่งตัว 20 ท่า</button>
@@ -121,6 +124,7 @@
     <section class="card board" id="boardPanel" hidden>
       <h2>คะแนนรวมแต่ละทีม</h2>
       <p class="muted" id="boardSub"></p>
+      <div class="statsRow" id="boardStats"></div>
       <ol id="boardList"></ol>
     </section>
   </main>

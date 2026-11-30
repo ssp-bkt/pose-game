@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=9";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=10";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
@@ -274,9 +274,9 @@ function advance() {
     const title = G.single ? "ฝึกท่า: " + INFO[G.single].name : t ? teamLabel(t.name) : "ทำท่าตามให้เป๊ะ";
     const sub = `คะแนน · ทำได้ ${G.cleared}/${G.order.length} ท่า` + (forTeam !== null ? ` · รวมทีม ${t.total.toLocaleString("en-US")}` : "") + ` · ${thaiDate()}`;
     makeCollage(photos, title, sub, G.points).then((col) => {
-      if (photos !== gamePhotos) return;          // เริ่มเกมใหม่ไปแล้ว
-      gameCollage = col;
+      // เก็บรูปรวมให้ทีมเสมอ แม้ทีมถัดไปจะเริ่มเล่นไปแล้ว
       if (col && forTeam !== null && team(forTeam)) teamCollage.set(forTeam, col);
+      if (photos === gamePhotos) gameCollage = col;      // หน้าจบเกมยังเป็นเกมนี้อยู่
       galleryDrawn = ""; boardDrawn = "";
       render(lastView);
     });
@@ -444,9 +444,13 @@ async function loadDemo() {
 function demoFrame(key) {
   const c = demoCases?.find((x) => x.name === key + "#0") || demoCases?.find((x) => x.name === key.replace("thumbs_up", "thumbs") + "#0");
   const bodies = [], hands = [];
+  const wrong = Math.min(DEMO, parseInt(params.get("wrong") || "0", 10) || 0);   // ?wrong=N: N คนทำท่าผิด
+  const bad = demoCases?.find((x) => x.name === (key === "b_cross" ? "b_hooray" : "b_cross") + "#0");
   for (let n = 0; n < DEMO; n++) {
     const dx = (n - (DEMO - 1) / 2) * 420;
-    if (c && c.body) {
+    if (n < wrong && bad) {
+      bodies.push(bad.body.map((q) => [q[0] * 1.3 + W / 2 + dx, q[1] * 1.3 + H * 0.95, 0, q[3]]));
+    } else if (c && c.body) {
       bodies.push(c.body.map((q) => [q[0] * 1.3 + W / 2 + dx, q[1] * 1.3 + H * 0.95, 0, q[3]]));
     }
     if (c && c.hands && c.kind === "hand") for (const h of c.hands) hands.push(h.map((q) => [q[0] * 1.2 + W / 2 - 360 + dx, q[1] * 1.2 + 20, q[2]]));
@@ -459,12 +463,8 @@ let lastView = null, lastVideoTime = -1;
 
 function frame() {
   requestAnimationFrame(frame);
-  if (DEMO) {
-    if (!demoCases) return;
-    if (clock() - (frame.t || 0) < 0.1) return;
-    frame.t = clock();
-    step(null);
-  } else if (ready && video && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+  if (DEMO) return;                    // โหมดจำลองเดินด้วยตัวจับเวลา (ด้านล่าง) ทดสอบได้แม้แท็บถูกซ่อน
+  if (ready && video && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
     step(performance.now());
   }
@@ -798,7 +798,8 @@ function render(v) {
       box.appendChild(b);
     }
   }
-  setText($("modeText"), G.single ? "โหมดฝึกท่าเดียว" : G.level === "easy" ? "ความเข้ม: สบายๆ" : "ความเข้ม: ต้องเป๊ะ");
+  const practising = G.single && ["read", "play", "pass", "timeout", "done"].includes(st);
+  setText($("modeText"), practising ? "โหมดฝึกท่าเดียว" : G.level === "easy" ? "ความเข้ม: สบายๆ" : "ความเข้ม: ต้องเป๊ะ");
   show($("boardBtn"), ["ready", "done"].includes(st));
   show($("resetBtn"), ["ready", "done", "board"].includes(st));
   show($("skipBtn"), st === "play" || st === "read");
@@ -845,8 +846,13 @@ $("saveAllBtn").onclick = async () => {
 };
 
 // ---------------------------------------------------------------- เริ่ม
-if (DEMO) { await loadDemo(); ready = true; }
+if (DEMO) { await loadDemo(); ready = true; setInterval(() => step(null), 100); }
 else $("gatePanel").hidden = false;
+// โหลดฟอนต์ที่ใช้วาดรูปรวมไว้ก่อน รูปรวมตอนจบเกมจะได้เสร็จเร็ว
+try {
+  for (const w of [200, 300, 400, 500]) document.fonts.load(`${w} 40px "IBM Plex Sans Thai"`, "ทีมกขค 0123456789,.");
+  document.fonts.load('600 22px "Dancing Script"', "by ssp");
+} catch { /* ไม่เป็นไร */ }
 render(null);
 requestAnimationFrame(frame);
 window.__pg = { G, T: () => T, command, view: () => lastView };   // ไว้ตรวจตอนทดสอบ

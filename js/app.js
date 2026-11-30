@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=7";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=8";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
@@ -65,82 +65,120 @@ const teamCollage = new Map();       // team id -> รูปรวมของ�
 function loadImg(url) {
   return new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = url; });
 }
-async function makeCollage(photos, title, sub) {
+async function makeCollage(photos, title, sub, points) {
   // รอให้รูปท่าสุดท้ายแปลงไฟล์เสร็จ (ใช้เวลาไม่ถึงวินาที)
   for (let k = 0; k < 40 && photos.some((p) => !p.url); k++) await new Promise((r) => setTimeout(r, 50));
   const list = photos.filter((p) => p.url);
   if (!list.length) return null;
-  try { await Promise.all([document.fonts.load("700 64px Anuphan", "ทีม"), document.fonts.load("400 28px Anuphan", "ทีม")]); } catch { /* ใช้ฟอนต์สำรอง */ }
+  const FONT = '"IBM Plex Sans Thai", "Leelawadee UI", sans-serif';
+  try {
+    await Promise.all([200, 300, 500].map((w) => document.fonts.load(`${w} 40px "IBM Plex Sans Thai"`, "ทีม 0123")));
+  } catch { /* ใช้ฟอนต์สำรอง */ }
   const imgs = await Promise.all(list.map((p) => loadImg(p.url)));
   const n = list.length;
-  const cols = n <= 2 ? n : n <= 4 ? 2 : n <= 9 ? 3 : n <= 16 ? 4 : 5;
-  const rows = Math.ceil(n / cols);
-  const CW = 1600, pad = 48, gap = 24, cap = 56, headH = 190, footH = 70;
-  const cellW = (CW - pad * 2 - gap * (cols - 1)) / cols;
-  const ratio = imgs[0] ? imgs[0].height / imgs[0].width : 0.75;
-  const photoH = Math.round(cellW * ratio), cellH = photoH + cap;
-  const CH = Math.round(headH + rows * cellH + (rows - 1) * gap + footH);
+
+  // ภาพ 16:9 เต็มจอ: หัวภาพ + ตารางรูปที่เต็มพื้นที่ที่เหลือพอดี
+  const CW = 1920, CH = 1080, pad = 40, gap = 12, headH = 190;
+  const gw = CW - pad * 2, gh = CH - headH - pad;
+  const photoAR = imgs[0] ? imgs[0].width / imgs[0].height : 4 / 3;
+  // ลองจัดทั้งแบบเรียงเป็นแถว และแบบเรียงเป็นคอลัมน์ ทุกแบบเต็มพื้นที่พอดี
+  // แล้วเลือกแบบที่ช่องรูปใกล้สัดส่วนรูปจริงที่สุด (ตัดขอบรูปน้อยสุด)
+  function layout(groups, byRow) {
+    const cells = [];
+    const G = groups.length;
+    const along = byRow ? gh : gw, across = byRow ? gw : gh;
+    const size = (along - gap * (G - 1)) / G;
+    groups.forEach((k, gi) => {
+      const each = (across - gap * (k - 1)) / k;
+      for (let j = 0; j < k; j++) {
+        cells.push(byRow
+          ? { x: pad + j * (each + gap), y: headH + gi * (size + gap), w: each, h: size }
+          : { x: pad + gi * (size + gap), y: headH + j * (each + gap), w: size, h: each });
+      }
+    });
+    return cells;
+  }
+  let best = null;
+  for (const byRow of [true, false]) {
+    for (let r = 1; r <= n; r++) {
+      const groups = Array.from({ length: r }, (_, i) => Math.floor(n / r) + (i < n % r ? 1 : 0));
+      const cells = layout(groups, byRow);
+      const cost = cells.reduce((sum, q) => sum + Math.log(q.w / q.h / photoAR) ** 2, 0);
+      if (!best || cost < best.cost - 1e-9) best = { cells, cost };
+    }
+  }
   const c = document.createElement("canvas");
   c.width = CW; c.height = CH;
   const g = c.getContext("2d");
-  const font = (w, px) => `${w} ${px}px Anuphan, "Leelawadee UI", sans-serif`;
+  const font = (w, px) => `${w} ${px}px ${FONT}`;
   const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
 
-  g.fillStyle = "#eef4f9"; g.fillRect(0, 0, CW, CH);
-  g.fillStyle = "#e0678e"; g.fillRect(0, 0, CW, 14);
-  // หัวใจโลโก้
-  g.fillStyle = "#e0678e"; rr(pad, 52, 92, 92, 22); g.fill();
-  g.fillStyle = "#fff"; g.beginPath();
-  const hx = pad + 46, hy = 102, s = 26;
-  g.moveTo(hx, hy + s * 0.75);
-  g.bezierCurveTo(hx - s * 1.3, hy - s * 0.1, hx - s * 0.6, hy - s * 1.05, hx, hy - s * 0.35);
-  g.bezierCurveTo(hx + s * 0.6, hy - s * 1.05, hx + s * 1.3, hy - s * 0.1, hx, hy + s * 0.75);
-  g.fill();
-  g.textBaseline = "alphabetic";
-  g.fillStyle = "#1f2e3d"; g.font = font(700, 64);
-  let t = title;
-  while (g.measureText(t).width > CW - pad * 2 - 130 && t.length > 4) t = t.slice(0, -2);
-  if (t !== title) t += "…";
-  g.fillText(t, pad + 118, 108);
-  g.fillStyle = "#6a7f93"; g.font = font(400, 28);
-  g.fillText(sub, pad + 120, 150);
+  // พื้นหลังพาสเทลฟุ้งแบบเดียวกับหน้าเว็บ
+  g.fillStyle = "#f4f1f7"; g.fillRect(0, 0, CW, CH);
+  for (const [x, y, rad, col] of [[200, -80, 700, "rgba(207,226,246,.9)"], [1750, 150, 600, "rgba(248,219,230,.9)"], [1000, 1150, 760, "rgba(221,213,244,.8)"]]) {
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, col); gr.addColorStop(1, "rgba(244,241,247,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, CW, CH);
+  }
 
-  list.forEach((p, i) => {
-    const col = i % cols, row = Math.floor(i / cols);
-    // แถวสุดท้ายที่ไม่เต็ม: จัดไว้ตรงกลาง
-    const inRow = row === rows - 1 ? n - row * cols : cols;
-    const x = pad + (CW - pad * 2 - (inRow * cellW + (inRow - 1) * gap)) / 2 + col * (cellW + gap);
-    const y = headH + row * (cellH + gap);
-    g.fillStyle = "#fff"; rr(x, y, cellW, cellH, 16); g.fill();
-    g.strokeStyle = "#d5e3ef"; g.lineWidth = 2; g.stroke();
-    const im = imgs[i];
+  // หัวภาพ: ชื่อเกมเล็กๆ + ชื่อทีมตัวบางมินิมอล | คะแนนด้านขวา
+  g.textBaseline = "alphabetic";
+  g.fillStyle = "#7b8796"; g.font = font(500, 20);
+  g.letterSpacing = "6px";                     // ระยะห่างตัวอักษรเฉพาะภาษาอังกฤษ (ภาษาไทยสระจะลอย)
+  g.fillText("POSE GAME", pad, 62);
+  const ew = g.measureText("POSE GAME").width;
+  g.letterSpacing = "0px";
+  g.font = font(400, 22);
+  g.fillText("·  ทำท่าตามให้เป๊ะ", pad + ew + 14, 62);
+  g.fillStyle = "#1d2733"; g.font = font(200, 84);
+  const right = 520;
+  let t = title;
+  while (g.measureText(t).width > CW - pad * 2 - right && t.length > 3) t = t.slice(0, -2);
+  if (t !== title) t += "…";
+  g.fillText(t, pad - 4, 150);
+  g.textAlign = "right";
+  g.fillStyle = "#1d2733"; g.font = font(200, 84);
+  g.fillText(points.toLocaleString("en-US"), CW - pad, 128);
+  g.fillStyle = "#7b8796"; g.font = font(400, 22);
+  g.fillText(sub, CW - pad, 166);
+  g.textAlign = "left";
+
+  // ตารางรูป: เต็มพื้นที่พอดี รูปตัดขอบให้เต็มช่อง
+  best.cells.forEach((q, i) => {
+    const { x, y, w: cw, h: ch } = q, p = list[i], im = imgs[i];
+    g.save(); rr(x, y, cw, ch, 14); g.clip();
+    g.fillStyle = "#141c26"; g.fillRect(x, y, cw, ch);
     if (im) {
-      g.save(); rr(x + 8, y + 8, cellW - 16, photoH - 8, 10); g.clip();
-      g.drawImage(im, x + 8, y + 8, cellW - 16, photoH - 8);
-      g.restore();
+      const s = Math.max(cw / im.width, ch / im.height);
+      // ตัดขอบแนวตั้งโดยเก็บส่วนบนไว้มากกว่า (หัวคนเล่นไม่โดนตัด)
+      g.drawImage(im, x + (cw - im.width * s) / 2, y + (ch - im.height * s) * 0.3, im.width * s, im.height * s);
     }
-    g.fillStyle = "#e0678e"; g.font = font(700, 26);
-    const num = `${i + 1}`;
-    g.fillText(num, x + 16, y + photoH + 38);
-    // ป้าย ผ่าน / ไม่ผ่าน ชิดขวา
+    // แถบชื่อท่าด้านล่างแบบไล่เงา
+    const fh = Math.min(96, ch * 0.32);
+    const gr = g.createLinearGradient(0, y + ch - fh, 0, y + ch);
+    gr.addColorStop(0, "rgba(20,28,38,0)"); gr.addColorStop(1, "rgba(20,28,38,.72)");
+    g.fillStyle = gr; g.fillRect(x, y + ch - fh, cw, fh);
+    const fs = Math.max(18, Math.min(30, Math.min(ch, cw * 0.6) * 0.075));
+    g.font = font(300, fs); g.fillStyle = "rgba(255,255,255,.75)";
+    const num = String(i + 1).padStart(2, "0");
+    g.fillText(num, x + 16, y + ch - 16);
+    const nx = x + 22 + g.measureText(num).width;
+    // ผ่าน / ไม่ผ่าน: จุดสีกับคำสั้นๆ ชิดขวา
     const tag = p.ok === false ? "ไม่ผ่าน" : "ผ่าน";
-    g.font = font(700, 20);
-    const tw = g.measureText(tag).width + 22;
-    g.fillStyle = p.ok === false ? "#d0574a" : "#4f9a6a";
-    rr(x + cellW - tw - 12, y + photoH + 14, tw, 32, 16); g.fill();
-    g.fillStyle = "#fff"; g.textAlign = "center";
-    g.fillText(tag, x + cellW - 12 - tw / 2, y + photoH + 37);
+    g.font = font(500, fs * 0.72);
+    const tw = g.measureText(tag).width;
+    g.textAlign = "right"; g.fillStyle = "rgba(255,255,255,.9)";
+    g.fillText(tag, x + cw - 16, y + ch - 18);
     g.textAlign = "left";
-    g.fillStyle = "#1f2e3d";
+    g.fillStyle = p.ok === false ? "#ef7d6f" : "#6fd39a";
+    g.beginPath(); g.arc(x + cw - 16 - tw - 12, y + ch - 18 - fs * 0.24, fs * 0.2, 0, Math.PI * 2); g.fill();
+    g.font = font(500, fs); g.fillStyle = "#fff";
     let label = p.name;
-    g.font = font(700, 26);
-    const lx = x + 22 + g.measureText(num).width;
-    while (g.measureText(label).width > cellW - (lx - x) - tw - 30 && label.length > 2) label = label.slice(0, -1);
-    g.fillText(label, lx + 6, y + photoH + 38);
+    while (g.measureText(label).width > cw - (nx - x) - tw - 52 && label.length > 2) label = label.slice(0, -1);
+    g.fillText(label, nx, y + ch - 16);
+    g.restore();
   });
-  g.fillStyle = "#6a7f93"; g.font = font(400, 24); g.textAlign = "center";
-  g.fillText("ทำท่าตามให้เป๊ะ · ssp-bkt.github.io/pose-game", CW / 2, CH - 28);
-  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
   return blob ? { url: URL.createObjectURL(blob), name: title } : null;
 }
 function thaiDate() {
@@ -231,8 +269,8 @@ function advance() {
     // รวมรูปทุกท่าเป็นภาพเดียว พร้อมชื่อทีม
     const photos = gamePhotos, forTeam = t && !G.single ? t.id : null;
     const title = G.single ? "ฝึกท่า: " + INFO[G.single].name : t ? teamLabel(t.name) : "ทำท่าตามให้เป๊ะ";
-    const sub = `ทำได้ ${G.cleared} ท่า · ${G.points} คะแนน` + (forTeam !== null ? ` · คะแนนรวมทีม ${t.total}` : "") + ` · ${thaiDate()}`;
-    makeCollage(photos, title, sub).then((col) => {
+    const sub = `คะแนน · ทำได้ ${G.cleared}/${G.order.length} ท่า` + (forTeam !== null ? ` · รวมทีม ${t.total.toLocaleString("en-US")}` : "") + ` · ${thaiDate()}`;
+    makeCollage(photos, title, sub, G.points).then((col) => {
       if (photos !== gamePhotos) return;          // เริ่มเกมใหม่ไปแล้ว
       gameCollage = col;
       if (col && forTeam !== null && team(forTeam)) teamCollage.set(forTeam, col);
@@ -567,7 +605,7 @@ function draw(v) {
       roundRect(x, by, bw, bh, 12); ctx.stroke();
       const label = `คนที่ ${r.n}` + (r.ok ? "  ถูก" : `  ${r.score}%`);
       const fs = Math.max(18, W / 55);
-      ctx.font = `700 ${fs}px Anuphan, "Leelawadee UI", sans-serif`;
+      ctx.font = `500 ${fs}px "IBM Plex Sans Thai", "Leelawadee UI", sans-serif`;
       const tw = ctx.measureText(label).width + fs;
       ctx.fillStyle = col;
       roundRect(x + 8, by + 8, tw, fs * 1.6, fs * 0.8); ctx.fill();

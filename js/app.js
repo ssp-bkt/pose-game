@@ -40,6 +40,36 @@ const G = {
 };
 
 const team = (id) => T.teams.find((t) => t.id === id) || null;
+
+// ---------------------------------------------------------------- รูปตอนทำท่าถูก
+// เก็บไว้ในหน่วยความจำของหน้าเว็บนี้เท่านั้น (ปิดหรือรีเฟรชหน้าแล้วหาย ไม่ถูกส่งไปไหน)
+let gamePhotos = [];                 // รูปของเกมที่กำลังเล่น / เพิ่งจบ
+const teamPhotos = new Map();        // team id -> รูปของเกมล่าสุดของทีมนั้น
+const snapCanvas = document.createElement("canvas");
+function snap(key) {
+  const scale = Math.min(1, 1280 / W);
+  snapCanvas.width = Math.round(W * scale); snapCanvas.height = Math.round(H * scale);
+  const g = snapCanvas.getContext("2d");
+  g.save();
+  if (video && !DEMO) { g.translate(snapCanvas.width, 0); g.scale(-1, 1); g.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height); }
+  else g.drawImage(canvas, 0, 0, snapCanvas.width, snapCanvas.height);
+  g.restore();
+  const entry = { key, name: INFO[key].name, url: "" };
+  gamePhotos.push(entry);
+  snapCanvas.toBlob((b) => { if (b) { entry.url = URL.createObjectURL(b); galleryDrawn = ""; boardDrawn = ""; render(lastView); } }, "image/jpeg", 0.88);
+}
+function photoFile(p, n) {
+  const who = team(T.current)?.name || "pose-game";
+  return `${who}-${String(n + 1).padStart(2, "0")}-${p.name}.jpg`.replace(/[\\/:*?"<>|]/g, "");
+}
+function openPhoto(p, n) {
+  if (!p.url) return;
+  $("photoBig").src = p.url;
+  setText($("photoName"), `${n + 1}. ${p.name}`);
+  $("photoSave").href = p.url;
+  $("photoSave").download = photoFile(p, n);
+  $("photoPanel").hidden = false;
+}
 function addTeam(name) {
   name = (name || "").trim().slice(0, 24);
   if (!name) return;
@@ -62,6 +92,8 @@ function start(which, single = null) {
   which = which || G.set;
   Object.assign(G, { set: which, i: 0, points: 0, streak: 0, cleared: 0, skipped: 0, single,
     order: single ? [single] : newOrder(which) });
+  gamePhotos = [];          // รูปเก่าของทีมยังอยู่ใน teamPhotos
+  galleryDrawn = "";
   beginRound();
 }
 function beginRound() {
@@ -74,7 +106,11 @@ function advance() {
   if (G.i >= G.order.length) {
     G.state = "done";
     const t = team(T.current);
-    if (t && !G.single) { t.total += G.points; t.games += 1; t.last = G.points; save("pg-teams", T); }
+    if (t && !G.single) {
+      t.total += G.points; t.games += 1; t.last = G.points; save("pg-teams", T);
+      teamPhotos.set(t.id, gamePhotos);
+      boardDrawn = "";
+    }
     if (!G.single && G.points > (BEST[G.set] || 0)) { BEST[G.set] = G.points; save("pg-best", BEST); }
   } else beginRound();
 }
@@ -92,6 +128,8 @@ function command(c) {
   } else if (c === "board") G.state = "board";
   else if (c === "reset_all") {
     T = { teams: [], current: null, nextId: 1 }; save("pg-teams", T);
+    for (const list of [gamePhotos, ...teamPhotos.values()]) for (const p of list) if (p.url) URL.revokeObjectURL(p.url);
+    teamPhotos.clear(); gamePhotos = []; galleryDrawn = ""; boardDrawn = "";
     Object.assign(G, { state: "ready", points: 0, streak: 0, cleared: 0, skipped: 0, order: [], i: 0 });
   }
   render(lastView);
@@ -316,6 +354,7 @@ function step(ts) {
         G.gain = (100 + Math.floor(left * 5) + 20 * (G.streak - 1)) * Math.max(1, right);
         G.points += G.gain;
         G.state = "pass"; G.shown = now;
+        snap(key);
       }
     } else G.since = null;
     if (G.state === "play" && now - G.t0 > ROUND_TIME) { G.streak = 0; G.state = "timeout"; G.shown = now; }
@@ -406,7 +445,7 @@ function roundRect(x, y, w, h, r) {
 const imgOf = (key) => `img/${key}.png`;
 const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
-let teamsDrawn = "", gridDrawn = "";
+let teamsDrawn = "", gridDrawn = "", galleryDrawn = "", boardDrawn = "";
 
 function render(v) {
   const st = G.state;
@@ -462,6 +501,24 @@ function render(v) {
       : !T.teams.length ? "เพิ่มชื่อทีมที่แถบด้านล่างก่อน แล้วกดเริ่มเกม (เล่นแบบไม่มีทีมก็ได้)"
       : (G.set === "hand" ? "10 ท่ามือ" : "20 ท่าครึ่งตัว (ให้กล้องเห็นถึงเอว)") + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
     setText($("startBtn"), st === "done" ? "เล่นอีกครั้ง" : "เริ่มเกม");
+    // รูปของเกมที่เพิ่งจบ
+    show($("galleryWrap"), st === "done");
+    const gsig = st === "done" ? gamePhotos.map((p) => p.url).join("|") + gamePhotos.length : "";
+    if (st === "done" && gsig !== galleryDrawn) {
+      galleryDrawn = gsig;
+      const box = $("gallery");
+      box.innerHTML = "";
+      if (!gamePhotos.length) box.innerHTML = `<div class="noPhotos">เกมนี้ยังไม่มีรูป (ถ่ายให้อัตโนมัติตอนทำท่าถูก)</div>`;
+      gamePhotos.forEach((p, n) => {
+        const b = document.createElement("button");
+        b.innerHTML = `<img alt=""><span></span>`;
+        if (p.url) b.querySelector("img").src = p.url;
+        b.querySelector("span").textContent = `${n + 1}. ${p.name}`;
+        b.onclick = () => openPhoto(p, n);
+        box.appendChild(b);
+      });
+      show($("saveAllBtn"), gamePhotos.length > 0);
+    }
     for (const b of $("setSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.set === G.set);
     for (const b of $("levelSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.level === G.level);
     if (gridDrawn !== G.set) {
@@ -482,14 +539,34 @@ function render(v) {
   const sorted = [...T.teams].sort((a, b) => b.total - a.total);
   if (st === "board") {
     setText($("boardSub"), !sorted.length ? "ยังไม่มีทีม กด \"+ เพิ่มทีม\" ด้านล่าง" : sorted[0].total > 0 ? `ทีมที่นำอยู่: ${sorted[0].name}` : "ยังไม่มีทีมไหนได้คะแนน");
-    const html = sorted.map((t, n) => {
-      const lead = n === 0 && t.total > 0;
-      return `<li class="${lead ? "lead" : ""}"><span class="rank">${n + 1}</span><span class="tname"><b></b><small>เล่น ${t.games} รอบ${t.games ? " · รอบล่าสุด " + t.last : ""}</small></span><span class="ttotal">${t.total}</span></li>`;
-    }).join("");
-    if ($("boardList").dataset.html !== html + JSON.stringify(sorted.map((t) => t.name))) {
-      $("boardList").innerHTML = html;
-      $("boardList").dataset.html = html + JSON.stringify(sorted.map((t) => t.name));
-      [...$("boardList").querySelectorAll("b")].forEach((b, n) => { b.textContent = sorted[n].name + (n === 0 && sorted[n].total > 0 ? "  ·  ชนะ" : ""); });
+    const bsig = JSON.stringify(sorted) + [...teamPhotos.values()].map((l) => l.map((p) => p.url).join()).join("|");
+    if (bsig !== boardDrawn) {
+      boardDrawn = bsig;
+      const list = $("boardList");
+      list.innerHTML = "";
+      sorted.forEach((t, n) => {
+        const lead = n === 0 && t.total > 0;
+        const li = document.createElement("li");
+        if (lead) li.className = "lead";
+        li.innerHTML = `<span class="rank">${n + 1}</span><span class="tname"><b></b><small></small></span><span class="ttotal">${t.total}</span>`;
+        li.querySelector("b").textContent = t.name + (lead ? "  ·  ชนะ" : "");
+        li.querySelector("small").textContent = `เล่น ${t.games} รอบ` + (t.games ? ` · รอบล่าสุด ${t.last}` : "");
+        const photos = teamPhotos.get(t.id) || [];
+        if (photos.length) {
+          const row = document.createElement("div");
+          row.className = "thumbs";
+          photos.forEach((p, k) => {
+            const b = document.createElement("button");
+            b.title = p.name;
+            b.innerHTML = `<img alt="">`;
+            if (p.url) b.querySelector("img").src = p.url;
+            b.onclick = () => openPhoto(p, k);
+            row.appendChild(b);
+          });
+          li.appendChild(row);
+        }
+        list.appendChild(li);
+      });
     }
   }
 
@@ -544,6 +621,18 @@ $("addForm").onsubmit = (e) => {
 };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("addPanel").hidden = true; });
 $("gateBtn").onclick = () => openCamera();
+$("photoClose").onclick = () => { $("photoPanel").hidden = true; };
+$("photoPanel").onclick = (e) => { if (e.target === $("photoPanel")) $("photoPanel").hidden = true; };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("photoPanel").hidden = true; });
+$("saveAllBtn").onclick = async () => {
+  for (const [n, p] of gamePhotos.entries()) {
+    if (!p.url) continue;
+    const a = document.createElement("a");
+    a.href = p.url; a.download = photoFile(p, n);
+    document.body.appendChild(a); a.click(); a.remove();
+    await new Promise((r) => setTimeout(r, 350));     // เบราว์เซอร์บางตัวไม่ยอมโหลดหลายไฟล์พร้อมกัน
+  }
+};
 
 // ---------------------------------------------------------------- เริ่ม
 if (DEMO) { await loadDemo(); ready = true; }

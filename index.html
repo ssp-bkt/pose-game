@@ -88,6 +88,10 @@
         <div class="menuInner">
           <h2 id="menuTitle">พร้อมไหม?</h2>
           <p class="muted" id="menuSub"></p>
+          <div class="galleryWrap" id="galleryWrap" hidden>
+            <div class="gallery" id="gallery"></div>
+            <button class="ghost blue" id="saveAllBtn">บันทึกรูปทั้งหมดลงเครื่อง</button>
+          </div>
           <div class="seg" id="setSeg">
             <button data-set="body" class="on">ท่าครึ่งตัว 20 ท่า</button>
             <button data-set="hand">ท่ามือ 10 ท่า</button>
@@ -146,6 +150,18 @@
         <button type="submit" class="primary small">เพิ่มทีม</button>
       </div>
     </form>
+  </div>
+
+  <!-- ดูรูปใหญ่ -->
+  <div class="modal" id="photoPanel" hidden>
+    <div class="photoCard">
+      <img id="photoBig" alt="รูปตอนทำท่าถูก">
+      <div class="photoBar">
+        <b id="photoName"></b>
+        <a class="ghost blue" id="photoSave" download>บันทึกรูปนี้</a>
+        <button class="ghost" id="photoClose">ปิด</button>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="js/app.js"></script>

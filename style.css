@@ -175,6 +175,23 @@ h1 { margin: 0; font-size: 24px; line-height: 1.2; }
 .ghost.coral { color: var(--coral); }
 .ghost.armed { background: var(--coral); border-color: var(--coral); color: #fff; font-weight: 700; }
 
+/* ---------------- photos */
+.galleryWrap { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; width: 100%; }
+.gallery button { border: 1px solid var(--line); background: #f6f9fc; border-radius: 10px; padding: 4px; display: flex; flex-direction: column; gap: 4px; color: var(--ink); font-size: 13px; }
+.gallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 7px; background: var(--soft); }
+.gallery span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.noPhotos { color: var(--muted); font-size: 14px; }
+.board li { flex-wrap: wrap; }
+.thumbs { flex-basis: 100%; display: flex; gap: 6px; overflow-x: auto; padding-top: 4px; }
+.thumbs button { flex: none; border: 0; padding: 0; background: none; border-radius: 6px; overflow: hidden; }
+.thumbs img { width: 84px; height: 63px; object-fit: cover; display: block; }
+.photoCard { width: min(960px, 100%); background: var(--card); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.photoCard img { width: 100%; max-height: 72vh; object-fit: contain; border-radius: 10px; background: var(--ink); }
+.photoBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.photoBar b { flex: 1; font-size: 18px; }
+a.ghost { text-decoration: none; }
+
 /* ---------------- modal */
 .modal { position: fixed; inset: 0; background: rgba(31, 46, 61, .5); display: grid; place-items: center; z-index: 20; padding: 16px; }
 .modalCard { width: min(440px, 100%); background: var(--card); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }

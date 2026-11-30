@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=8";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=9";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
@@ -72,13 +72,14 @@ async function makeCollage(photos, title, sub, points) {
   if (!list.length) return null;
   const FONT = '"IBM Plex Sans Thai", "Leelawadee UI", sans-serif';
   try {
-    await Promise.all([200, 300, 500].map((w) => document.fonts.load(`${w} 40px "IBM Plex Sans Thai"`, "ทีม 0123")));
+    await Promise.all([200, 300, 500].map((w) => document.fonts.load(`${w} 40px "IBM Plex Sans Thai"`, "ทีม 0123"))
+      .concat(document.fonts.load('600 22px "Dancing Script"', "by ssp")));
   } catch { /* ใช้ฟอนต์สำรอง */ }
   const imgs = await Promise.all(list.map((p) => loadImg(p.url)));
   const n = list.length;
 
   // ภาพ 16:9 เต็มจอ: หัวภาพ + ตารางรูปที่เต็มพื้นที่ที่เหลือพอดี
-  const CW = 1920, CH = 1080, pad = 40, gap = 12, headH = 190;
+  const CW = 1920, CH = 1080, pad = 40, gap = 12, headH = 214;
   const gw = CW - pad * 2, gh = CH - headH - pad;
   const photoAR = imgs[0] ? imgs[0].width / imgs[0].height : 4 / 3;
   // ลองจัดทั้งแบบเรียงเป็นแถว และแบบเรียงเป็นคอลัมน์ ทุกแบบเต็มพื้นที่พอดี
@@ -121,26 +122,28 @@ async function makeCollage(photos, title, sub, points) {
     g.fillStyle = gr; g.fillRect(0, 0, CW, CH);
   }
 
-  // หัวภาพ: ชื่อเกมเล็กๆ + ชื่อทีมตัวบางมินิมอล | คะแนนด้านขวา
+  // หัวภาพ: โลโก้ชื่อเกมด้านบน + "by ssp" ห้อยชิดขวาใต้ชื่อ (แบบโฟโต้บูธ chaechae)
+  //         ชื่อทีมตัวบางมินิมอล | คะแนนด้านขวา
   g.textBaseline = "alphabetic";
-  g.fillStyle = "#7b8796"; g.font = font(500, 20);
-  g.letterSpacing = "6px";                     // ระยะห่างตัวอักษรเฉพาะภาษาอังกฤษ (ภาษาไทยสระจะลอย)
-  g.fillText("POSE GAME", pad, 62);
-  const ew = g.measureText("POSE GAME").width;
-  g.letterSpacing = "0px";
-  g.font = font(400, 22);
-  g.fillText("·  ทำท่าตามให้เป๊ะ", pad + ew + 14, 62);
-  g.fillStyle = "#1d2733"; g.font = font(200, 84);
+  g.fillStyle = "#1d2733"; g.font = font(400, 38);
+  const gameTxt = "ทำท่าตามให้เป๊ะ";
+  g.fillText(gameTxt, pad, 64);
+  const gx = pad + g.measureText(gameTxt).width;
+  g.font = '600 26px "Dancing Script", cursive';
+  g.textAlign = "right"; g.fillStyle = "#7b8796";
+  g.fillText("by ssp", gx - 1, 94);
+  g.textAlign = "left";
+  g.fillStyle = "#1d2733"; g.font = font(200, 80);
   const right = 520;
   let t = title;
   while (g.measureText(t).width > CW - pad * 2 - right && t.length > 3) t = t.slice(0, -2);
   if (t !== title) t += "…";
-  g.fillText(t, pad - 4, 150);
+  g.fillText(t, pad - 4, 186);
   g.textAlign = "right";
   g.fillStyle = "#1d2733"; g.font = font(200, 84);
-  g.fillText(points.toLocaleString("en-US"), CW - pad, 128);
+  g.fillText(points.toLocaleString("en-US"), CW - pad, 146);
   g.fillStyle = "#7b8796"; g.font = font(400, 22);
-  g.fillText(sub, CW - pad, 166);
+  g.fillText(sub, CW - pad, 186);
   g.textAlign = "left";
 
   // ตารางรูป: เต็มพื้นที่พอดี รูปตัดขอบให้เต็มช่อง
@@ -433,6 +436,10 @@ function boxOf(points, pad) {
 let demoCases = null;
 async function loadDemo() {
   try { demoCases = await (await fetch("dev/fixtures.json")).json(); } catch { demoCases = []; }
+  try {
+    const more = await (await fetch("dev/hand_fixtures.json")).json();
+    for (const [k, hands] of Object.entries(more)) demoCases.push({ name: k + "#0", kind: "hand", hands });
+  } catch { /* ไม่มีก็ได้ */ }
 }
 function demoFrame(key) {
   const c = demoCases?.find((x) => x.name === key + "#0") || demoCases?.find((x) => x.name === key.replace("thumbs_up", "thumbs") + "#0");
@@ -682,7 +689,7 @@ function render(v) {
     setText($("menuSub"), st === "done"
       ? (tn && !G.single ? `${teamLabel(tn)} · ` : "") + `ทำได้ ${G.cleared} ท่า · ข้าม ${G.skipped} ท่า · คะแนน ${G.points}` + (G.record ? " · สถิติใหม่!" : "")
       : !T.teams.length ? "เพิ่มชื่อทีมที่แถบด้านล่างก่อน แล้วกดเริ่มเกม (เล่นแบบไม่มีทีมก็ได้)"
-      : (G.set === "hand" ? "10 ท่ามือ" : "20 ท่าครึ่งตัว (ให้กล้องเห็นถึงเอว)") + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
+      : (G.set === "hand" ? "15 ท่ามือ" : "20 ท่าโพส (ให้กล้องเห็นถึงเอว)") + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
     setText($("startBtn"), st === "done" ? "เล่นอีกครั้ง" : "เริ่มเกม");
     fillStats($("menuStats"));
     // รูปของเกมที่เพิ่งจบ

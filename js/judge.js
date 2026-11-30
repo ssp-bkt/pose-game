@@ -1,4 +1,4 @@
-// ตัวตรวจท่า: ย้ายมาจาก poses.py (ท่ามือ) และ body.py (ท่าครึ่งตัว) ของเวอร์ชัน Stein แบบตรงตัว
+// ตัวตรวจท่า: ท่ามือ 15 ท่า และท่าโพส 20 ท่า (เริ่มจากเวอร์ชัน Stein แล้วพัฒนาต่อในเว็บ)
 // มือ = จุด 21 จุด [x, y, z] เป็นพิกเซล, ตัว = จุด 33 จุด [x, y, z, visibility] เป็นพิกเซล
 // แต่ละการตรวจ = [น้ำหนัก, คะแนน 0..1, คำใบ้ภาษาไทยเมื่อคะแนนต่ำ]
 
@@ -73,7 +73,35 @@ export function cThumbsUp(h) {
 }
 function cRock(h) {
   return [ext(h, "index", 1.5), ext(h, "pinky", 1.5), fold(h, "middle"), fold(h, "ring"),
-    [0.7, ramp(h.up(8, 0), 0.8, 1.4), "ชี้นิ้วขึ้นด้านบน"]];
+    [0.7, ramp(h.up(8, 0), 0.8, 1.4), "ชี้นิ้วขึ้นด้านบน"],
+    [0.8, 1 - h.ext("thumb") * 0.9, "พับนิ้วโป้งเก็บ (ถ้ากางนิ้วโป้งจะเป็นท่ารักนะ)"]];
+}
+function cIly(h) {
+  return [ext(h, "thumb", 1.2), ext(h, "index", 1.5), ext(h, "pinky", 1.5), fold(h, "middle"), fold(h, "ring"),
+    [0.8, ramp(h.dist(4, 8), 0.8, 1.2), "กางนิ้วโป้งออกข้างให้ห่างจากนิ้วชี้"],
+    [0.6, ramp(h.up(8, 0), 0.8, 1.4), "ชี้นิ้วชี้ขึ้นด้านบน"]];
+}
+function cFist(h) {
+  // ปลายนิ้วทุกนิ้วต้องอยู่ใกล้ข้อมือ (วัดแบบนี้ทนภาพสั่นได้ดีกว่ามุมข้อนิ้ว)
+  const reach = Math.max(h.dist(8, 0), h.dist(12, 0), h.dist(16, 0), h.dist(20, 0));
+  return [[2, ramp(reach, 1.35, 1.05), "กำนิ้วทั้งหมดให้แน่น"],
+    fold(h, "index", 1.2), fold(h, "middle", 1.2), fold(h, "ring", 1.2), fold(h, "pinky", 1.2),
+    [1.2, 1 - h.ext("thumb"), "พับนิ้วโป้งเก็บไว้หน้ากำปั้น"],
+    [0.6, ramp(h.up(9, 0), 0.4, 0.8), "ยกกำปั้นตั้งขึ้น"]];
+}
+function cThumbsDown(h) {
+  let others = -Infinity;
+  for (let i = 5; i < 21; i++) others = Math.max(others, h.p[i][1]);
+  const below = (h.p[4][1] - others) / h.palm;
+  return [ext(h, "thumb", 1.5), [1.5, ramp(below, 0, 0.35), "คว่ำนิ้วโป้งชี้ลงพื้น"],
+    fold(h, "index"), fold(h, "middle"), fold(h, "ring"), fold(h, "pinky")];
+}
+function cPinky(h) {
+  const reach = Math.max(h.dist(8, 0), h.dist(12, 0), h.dist(16, 0));
+  return [ext(h, "pinky", 1.5), fold(h, "index"), fold(h, "middle"), fold(h, "ring"),
+    [1.2, ramp(reach, 1.35, 1.05), "พับนิ้วชี้ นิ้วกลาง และนิ้วนางลง"],
+    [0.8, 1 - h.ext("thumb") * 0.9, "พับนิ้วโป้งเก็บ"],
+    [0.7, ramp(h.up(20, 17), 0.4, 0.8), "ชูนิ้วก้อยขึ้นด้านบน"]];
 }
 function cCall(h) {
   return [ext(h, "thumb", 1.5), ext(h, "pinky", 1.5), fold(h, "index"), fold(h, "middle"), fold(h, "ring"),
@@ -108,6 +136,22 @@ function cBigHeart(a, b) {
   ];
 }
 
+function cWai(a, b) {
+  const palm = (a.palm + b.palm) / 2;
+  const tips = Math.min(d2(a.p[8], b.p[8]), d2(a.p[12], b.p[12])) / palm;
+  const knuckles = d2(a.p[5], b.p[5]) / palm;
+  const wrists = d2(a.p[0], b.p[0]) / palm;
+  const straight = (a.ext("index") + a.ext("middle") + b.ext("index") + b.ext("middle")) / 4;
+  const upright = (ramp(a.up(12, 0), 0.8, 1.4) + ramp(b.up(12, 0), 0.8, 1.4)) / 2;
+  return [
+    [2, ramp(tips, 0.8, 0.35), "ให้ปลายนิ้วสองมือแตะกัน"],
+    [1.5, ramp(knuckles, 1.1, 0.55), "ประกบฝ่ามือสองข้างเข้าหากัน"],
+    [1, ramp(wrists, 1.3, 0.7), "ให้ข้อมือสองข้างชิดกัน"],
+    [1, straight, "เหยียดนิ้วตรง พนมมือ"],
+    [1, upright, "ตั้งปลายนิ้วชี้ขึ้นด้านบน"],
+  ];
+}
+
 export const HAND_POSES = [
   // key, ชื่อ, จำนวนมือ, ตัวตรวจ, คำอธิบาย
   ["big_heart", "หัวใจสองมือ", 2, cBigHeart, "ใช้สองมือทำเป็นรูปหัวใจ นิ้วชี้แตะกันด้านบน นิ้วโป้งแตะกันด้านล่าง"],
@@ -120,6 +164,11 @@ export const HAND_POSES = [
   ["point_up", "ชี้ฟ้า", 1, cPointUp, "ชี้นิ้วชี้ขึ้นข้างบน นิ้วอื่นกำไว้"],
   ["gun", "ปืนนิ้ว", 1, cGun, "ชี้นิ้วชี้ ตั้งนิ้วโป้งขึ้น นิ้วอื่นกำไว้"],
   ["palm", "แปะมือ", 1, cPalm, "แบมือ กางนิ้วทั้งห้าออก"],
+  ["ily", "รักนะ", 1, cIly, "ชูนิ้วโป้ง นิ้วชี้ และนิ้วก้อย พับนิ้วกลางกับนิ้วนาง"],
+  ["fist", "สู้ๆ", 1, cFist, "กำมือแน่นๆ ตั้งกำปั้นให้กล้องเห็น"],
+  ["wai", "สวัสดี", 2, cWai, "พนมมือไหว้ ฝ่ามือสองข้างประกบกัน ปลายนิ้วชี้ขึ้น"],
+  ["thumbs_down", "ไม่เอา", 1, cThumbsDown, "กำมือแล้วคว่ำนิ้วโป้งลง"],
+  ["pinky", "สัญญานะ", 1, cPinky, "ชูนิ้วก้อยนิ้วเดียว นิ้วอื่นกำไว้"],
 ];
 const HAND_BY_KEY = Object.fromEntries(HAND_POSES.map((p) => [p[0], p]));
 
@@ -148,7 +197,7 @@ export function judgeHand(key, hands) {
   return finish(best[1], "hand");
 }
 
-// ================================================================ ท่าครึ่งตัว
+// ================================================================ ท่าโพส (ให้กล้องเห็นถึงเอว)
 const NOSE = 0, L_EYE = 2, R_EYE = 5;
 const SIDES = { L: [11, 13, 15, 23, 25, 27], R: [12, 14, 16, 24, 26, 28] };
 const OTHER = { L: "R", R: "L" };

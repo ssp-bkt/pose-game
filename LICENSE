@@ -8,7 +8,7 @@ commercial purposes without prior written permission from the copyright holder.
 Third-party components keep their own licenses:
 - MediaPipe Tasks Vision by Google (library and models, loaded from jsDelivr and
   Google Cloud Storage): Apache License 2.0
-- Font loaded from Google Fonts: IBM Plex Sans Thai: SIL Open Font License 1.1
+- Fonts loaded from Google Fonts: IBM Plex Sans Thai, Dancing Script: SIL Open Font License 1.1
 
 ---
 
@@ -19,4 +19,4 @@ Third-party components keep their own licenses:
 
 ส่วนประกอบจากภายนอกใช้สัญญาอนุญาตของตัวเอง:
 - MediaPipe Tasks Vision ของ Google (ไลบรารีและโมเดล): Apache License 2.0
-- ฟอนต์ IBM Plex Sans Thai จาก Google Fonts: SIL Open Font License 1.1
+- ฟอนต์ IBM Plex Sans Thai และ Dancing Script จาก Google Fonts: SIL Open Font License 1.1

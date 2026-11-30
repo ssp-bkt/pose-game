@@ -631,7 +631,6 @@ function render(v) {
 
   // นับถอยหลัง / ผล / เมนู
   show($("readPanel"), st === "read");
-  show($("readCount"), st === "read");
   if (st === "read") { setText($("readPose"), info.name); setText($("readDesc"), info.desc); setText($("readNum"), String(v ? v.readLeft : READ_TIME)); }
   show($("resultPanel"), st === "pass" || st === "timeout");
   $("resultPanel").classList.toggle("timeout", st === "timeout");

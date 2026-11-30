@@ -50,17 +50,19 @@
 
     <section class="card cam" id="camCard">
       <div class="timeTrack"><div class="timeFill" id="timeFill"></div></div>
-      <div class="camArea" id="camArea">
-        <canvas id="view"></canvas>
-        <div class="posePill" id="posePill" hidden></div>
-        <div class="crowd" id="crowd" hidden></div>
-        <!-- ช่วงอ่านท่า: เห็นตัวเองในกล้อง + คำอธิบายตัวใหญ่ด้านล่าง + นับถอยหลังมุมซ้ายบน -->
-        <div class="readCount" id="readCount" hidden><b id="readNum">10</b><span>วินาที<br>แล้วเริ่มนับคะแนน</span></div>
-        <div class="readBar" id="readPanel" hidden>
+      <!-- ช่วงอ่านท่า: แถบเหนือภาพกล้อง ไม่ทับหน้าคนเล่น -->
+      <div class="readStrip" id="readPanel" hidden>
+        <div class="readCount"><b id="readNum">10</b><span>วินาที<br>แล้วเริ่มนับคะแนน</span></div>
+        <div class="readText">
           <div class="readTop">อ่านท่านี้ แล้วลองทำดูได้เลย · <b id="readPose"></b></div>
           <div class="readDesc" id="readDesc"></div>
           <div class="readLive" id="readLive"></div>
         </div>
+      </div>
+      <div class="camArea" id="camArea">
+        <canvas id="view"></canvas>
+        <div class="posePill" id="posePill" hidden></div>
+        <div class="crowd" id="crowd" hidden></div>
       </div>
       <div class="meter">
         <div class="scoreNum" id="scoreNum">0%</div>

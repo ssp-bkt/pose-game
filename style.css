@@ -78,8 +78,8 @@ h1 { margin: 0; font-size: 24px; line-height: 1.2; }
 .timeTrack { height: 8px; border-radius: 4px; background: var(--soft); flex: none; }
 .timeFill { height: 100%; width: 0; border-radius: 4px; background: var(--blue); }
 .timeFill.low { background: var(--coral); }
-.camArea { flex: 1; min-height: 200px; position: relative; display: grid; place-items: center; }
-#view { width: 100%; height: 100%; object-fit: contain; border-radius: 10px; background: var(--ink); }
+.camArea { flex: 1; min-height: 180px; position: relative; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 10px; background: var(--ink); }
 .crowd {
   position: absolute; top: 8px; right: 8px; padding: 6px 14px; border-radius: 18px; font-weight: 700; font-size: 15px;
   background: var(--card); border: 1px solid var(--line);
@@ -122,18 +122,18 @@ h1 { margin: 0; font-size: 24px; line-height: 1.2; }
 .poseGrid img { width: 100%; max-width: 72px; aspect-ratio: 1; object-fit: contain; }
 .poseGrid span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
-/* ช่วงอ่านท่า: ไม่บังกล้อง ผู้เล่นเห็นตัวเองและคะแนนสด */
-.readBar {
-  position: absolute; left: 10px; right: 10px; bottom: 10px; padding: 12px 20px 14px; border-radius: 16px;
-  background: rgba(255, 255, 255, .97); border: 2px solid var(--pink); text-align: center;
-  box-shadow: 0 4px 18px rgba(31, 46, 61, .18);
+/* ช่วงอ่านท่า: แถบเหนือภาพกล้อง ภาพกล้องเห็นเต็มเฟรม ไม่มีอะไรทับ */
+.readStrip {
+  flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-radius: 14px;
+  background: var(--pinkbg); border: 2px solid var(--pink);
 }
-.readTop { font-size: clamp(16px, 1.6vw, 22px); color: var(--muted); }
-.readTop b { color: var(--pink); font-size: clamp(22px, 2.4vw, 32px); }
-.readDesc { font-size: clamp(24px, 3vw, 42px); font-weight: 700; line-height: 1.25; color: var(--ink); margin-top: 2px; }
+.readText { flex: 1; min-width: 0; text-align: center; }
+.readTop { font-size: clamp(15px, 1.5vw, 20px); color: var(--muted); }
+.readTop b { color: var(--pink); font-size: clamp(20px, 2.2vw, 30px); }
+.readDesc { font-size: clamp(22px, 2.6vw, 38px); font-weight: 700; line-height: 1.25; color: var(--ink); margin-top: 2px; }
 .readCount {
-  position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 10px;
-  padding: 4px 16px 4px 12px; border-radius: 16px; background: rgba(255, 255, 255, .97); border: 1px solid var(--line);
+  flex: none; display: flex; align-items: center; gap: 10px;
+  padding: 4px 16px 4px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line);
 }
 .readCount b { font-size: clamp(44px, 5vw, 72px); color: var(--blue); line-height: 1.05; min-width: 1.1em; text-align: center; }
 .readCount span { font-size: clamp(14px, 1.4vw, 18px); text-align: left; line-height: 1.25; color: var(--ink); }
@@ -228,11 +228,11 @@ a.ghost { text-decoration: none; }
   .scoreNum { width: 80px; font-size: 32px; }
   .menuInner h2, .gateInner h2 { font-size: 30px; }
   .poseGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .readBar { padding: 8px 12px 10px; left: 6px; right: 6px; bottom: 6px; }
+  .readStrip { flex-direction: column; gap: 6px; padding: 8px 12px; }
   .readDesc { font-size: 22px; }
   .readTop b { font-size: 20px; }
-  .readCount { top: 6px; left: 6px; padding: 2px 12px 2px 10px; }
-  .readCount b { font-size: 40px; }
+  .readCount { padding: 2px 12px 2px 10px; }
+  .readCount b { font-size: 36px; }
   .resultTitle { font-size: 48px; }
   .bar { justify-content: center; }
 }

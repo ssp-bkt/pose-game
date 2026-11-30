@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=10";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=11";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
@@ -271,7 +271,8 @@ function advance() {
     }
     // รวมรูปทุกท่าเป็นภาพเดียว พร้อมชื่อทีม
     const photos = gamePhotos, forTeam = t && !G.single ? t.id : null;
-    const title = G.single ? "ฝึกท่า: " + INFO[G.single].name : t ? teamLabel(t.name) : "ทำท่าตามให้เป๊ะ";
+    // ชื่อใหญ่บนรูปรวม = ชื่อทีมเท่านั้น ไม่มีทีม (หรือโหมดฝึก) ปล่อยว่าง (ชื่อเกมมีอยู่มุมซ้ายบนแล้ว)
+    const title = t && !G.single ? teamLabel(t.name) : "";
     const sub = `คะแนน · ทำได้ ${G.cleared}/${G.order.length} ท่า` + (forTeam !== null ? ` · รวมทีม ${t.total.toLocaleString("en-US")}` : "") + ` · ${thaiDate()}`;
     makeCollage(photos, title, sub, G.points).then((col) => {
       // เก็บรูปรวมให้ทีมเสมอ แม้ทีมถัดไปจะเริ่มเล่นไปแล้ว

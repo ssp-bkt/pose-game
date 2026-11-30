@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=7";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;

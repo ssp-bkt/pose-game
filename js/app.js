@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=11";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=12";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
@@ -18,8 +18,13 @@ const MAX_PEOPLE = 6;
 const params = new URLSearchParams(location.search);
 const DEMO = params.has("demo") ? Math.max(1, parseInt(params.get("demo") || "1", 10) || 1) : 0;
 
-const HAND_SET = HAND_POSES.map(([key, name, hands, , desc]) => ({ key, name, desc, hands, set: "hand", sign: false }));
-const BODY_SET = BODY_POSES.map(([key, name, , desc, sign]) => ({ key, name, desc, hands: 0, set: "body", sign }));
+// ท่าที่ใช้ในเกม: คัดเฉพาะท่าที่ AI เห็นชัด (ไม่มีมือบังกัน นิ้วไม่ไขว้ ไม่ปิดหน้า ไม่ต้องเห็นเอว)
+// ท่าอื่นยังมีตัวตรวจอยู่ใน judge.js ใส่กลับได้ด้วยการเพิ่มชื่อในรายการนี้
+const HAND_KEYS = ["big_heart", "v", "palm", "thumbs_up", "ok", "point_up", "rock", "call", "ily", "fist"];
+const BODY_KEYS = ["b_hooray", "b_head_heart", "b_airplane", "b_w_arms", "b_bunny", "b_cheeks", "b_cross", "b_muscle", "b_hand_head", "b_look_far"];
+const pick = (list, keys) => keys.map((k) => list.find((p) => p[0] === k)).filter(Boolean);
+const HAND_SET = pick(HAND_POSES, HAND_KEYS).map(([key, name, hands, , desc]) => ({ key, name, desc, hands, set: "hand", sign: false }));
+const BODY_SET = pick(BODY_POSES, BODY_KEYS).map(([key, name, , desc, sign]) => ({ key, name, desc, hands: 0, set: "body", sign }));
 const INFO = Object.fromEntries([...HAND_SET, ...BODY_SET].map((q) => [q.key, q]));
 const SETS = { hand: HAND_SET, body: BODY_SET };
 const $ = (id) => document.getElementById(id);
@@ -690,7 +695,7 @@ function render(v) {
     setText($("menuSub"), st === "done"
       ? (tn && !G.single ? `${teamLabel(tn)} · ` : "") + `ทำได้ ${G.cleared} ท่า · ข้าม ${G.skipped} ท่า · คะแนน ${G.points}` + (G.record ? " · สถิติใหม่!" : "")
       : !T.teams.length ? "เพิ่มชื่อทีมที่แถบด้านล่างก่อน แล้วกดเริ่มเกม (เล่นแบบไม่มีทีมก็ได้)"
-      : (G.set === "hand" ? "15 ท่ามือ" : "20 ท่าโพส (ให้กล้องเห็นถึงเอว)") + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
+      : (G.set === "hand" ? `${HAND_SET.length} ท่ามือ` : `${BODY_SET.length} ท่าโพส (ให้กล้องเห็นถึงเอว)`) + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
     setText($("startBtn"), st === "done" ? "เล่นอีกครั้ง" : "เริ่มเกม");
     fillStats($("menuStats"));
     // รูปของเกมที่เพิ่งจบ

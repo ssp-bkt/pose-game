@@ -1,7 +1,7 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=14";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=16";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
@@ -12,6 +12,7 @@ const READ_TIME = 10;     // วินาทีให้อ่านท่า
 const ROUND_TIME = 30;    // วินาทีต่อท่า
 const PASS_SHOW = 2.2;    // วินาทีที่โชว์ "ถูกต้อง"
 const HOLD = 1.0;         // ต้องค้างท่าไว้กี่วินาที
+const GRACE = 0.4;        // AI จับเพี้ยนได้ไม่เกินเท่านี้ (วินาที) โดยไม่เริ่มนับค้างท่าใหม่
 const NEED_SHARE = 0.6;   // ต้องถูกกี่ส่วนของคนในกล้อง
 const MAX_PEOPLE = 6;
 
@@ -37,6 +38,11 @@ function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* โหมดส่วนตัว: ไม่เป็นไร */ }
 }
 let T = load("pg-teams", { teams: [], current: null, nextId: 1 });
+// คะแนนทีม = คะแนนดีที่สุดของท่าโพส + คะแนนดีที่สุดของท่ามือ (เล่นซ้ำกี่รอบก็เก็บรอบที่ดีที่สุดของแต่ละชุด)
+for (const t of T.teams) {        // ข้อมูลทีมแบบเก่า (คะแนนบวกสะสม) -> ย้ายไปเป็นคะแนนดีสุดของท่าโพส
+  if (t.bestBody === undefined) { t.bestBody = t.total || 0; t.bestHand = 0; }
+  t.total = t.bestBody + t.bestHand;
+}
 let BEST = load("pg-best", {});
 
 const G = {
@@ -257,7 +263,7 @@ function addTeam(name) {
   const same = T.teams.find((t) => t.name === name);
   if (same) T.current = same.id;
   else {
-    const t = { id: T.nextId++, name, total: 0, games: 0, last: 0 }; T.teams.push(t); T.current = t.id;
+    const t = { id: T.nextId++, name, total: 0, bestBody: 0, bestHand: 0, games: 0, last: 0 }; T.teams.push(t); T.current = t.id;
     STATS.teams++; save("pg-stats", STATS);
   }
   save("pg-teams", T);
@@ -292,7 +298,10 @@ function advance() {
     G.state = "done";
     const t = team(T.current);
     if (t && !G.single) {
-      t.total += G.points; t.games += 1; t.last = G.points; save("pg-teams", T);
+      if (G.set === "hand") t.bestHand = Math.max(t.bestHand || 0, G.points);
+      else t.bestBody = Math.max(t.bestBody || 0, G.points);
+      t.total = (t.bestBody || 0) + (t.bestHand || 0);
+      t.games += 1; t.last = G.points; save("pg-teams", T);
       teamPhotos.set(t.id, gamePhotos);
       boardDrawn = "";
     }
@@ -348,7 +357,8 @@ function command(c) {
 function setMarks() {
   const easy = G.level === "easy";
   MARKS.hand[0] = easy ? 88 * 0.9 : 88; MARKS.hand[1] = easy ? 0.65 * 0.78 : 0.65;
-  MARKS.body[0] = easy ? 85 * 0.9 : 85; MARKS.body[1] = easy ? 0.6 * 0.78 : 0.6;
+  // ท่าโพส: ผ่อนกว่าท่ามือ (ผู้เล่นทำถูกแล้วแต่ AI ไม่ให้ผ่าน) ดูภาพรวมมากกว่าบังคับทุกข้อ
+  MARKS.body[0] = easy ? 70 : 78; MARKS.body[1] = easy ? 0.28 : 0.4;
 }
 const clock = () => performance.now() / 1000;
 
@@ -562,6 +572,7 @@ function step(ts) {
   // 4) เดินเกม
   if (playing) {
     if (groupOk) {
+      G.lastOk = now;
       G.since = G.since ?? now;
       if (now - G.since >= HOLD) {
         const left = Math.max(0, ROUND_TIME - (now - G.t0));
@@ -571,7 +582,7 @@ function step(ts) {
         G.state = "pass"; G.shown = now;
         snap(key);
       }
-    } else G.since = null;
+    } else if (G.since !== null && now - (G.lastOk || 0) > GRACE) G.since = null;   // เพี้ยนแวบเดียวไม่นับใหม่
     if (G.state === "play" && now - G.t0 > ROUND_TIME) { G.streak = 0; G.state = "timeout"; G.shown = now; snap(key, false); }
   } else if (G.state === "pass" && now - G.shown > PASS_SHOW) advance();
   else if (G.state === "timeout" && now - G.shown > PASS_SHOW + 0.8) { G.skipped++; advance(); }
@@ -717,6 +728,7 @@ function render(v) {
     const tn = team(T.current)?.name;
     setText($("menuSub"), st === "done"
       ? (tn && !G.single ? `${teamLabel(tn)} · ` : "") + `ทำได้ ${G.cleared} ท่า · ข้าม ${G.skipped} ท่า · คะแนน ${G.points}` + (G.record ? " · สถิติใหม่!" : "")
+        + (tn && !G.single ? ` · คะแนนทีมตอนนี้ ${team(T.current).total} (ท่าโพส ${team(T.current).bestBody} + ท่ามือ ${team(T.current).bestHand})` : "")
       : !T.teams.length ? "เพิ่มชื่อทีมที่แถบด้านล่างก่อน แล้วกดเริ่มเกม (เล่นแบบไม่มีทีมก็ได้)"
       : (G.set === "hand" ? `${HAND_SET.length} ท่ามือ` : `${BODY_SET.length} ท่าโพส (ให้กล้องเห็นถึงเอว)`) + " ท่าละ 30 วินาที · เล่นได้หลายคน ต้องทำถูกอย่างน้อย 60% ของคนในกล้อง");
     setText($("startBtn"), st === "done" ? "เล่นอีกครั้ง" : "เริ่มเกม");
@@ -779,7 +791,7 @@ function render(v) {
         if (lead) li.className = "lead";
         li.innerHTML = `<span class="rank">${n + 1}</span><span class="tname"><b></b><small></small></span><span class="ttotal">${t.total}</span>`;
         li.querySelector("b").textContent = t.name + (lead ? "  ·  ชนะ" : "");
-        li.querySelector("small").textContent = `เล่น ${t.games} รอบ` + (t.games ? ` · รอบล่าสุด ${t.last}` : "");
+        li.querySelector("small").textContent = `ท่าโพสดีสุด ${t.bestBody || 0} + ท่ามือดีสุด ${t.bestHand || 0} · เล่น ${t.games} รอบ`;
         const photos = teamPhotos.get(t.id) || [];
         const col = teamCollage.get(t.id);
         if (photos.length || col) {

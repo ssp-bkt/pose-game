@@ -172,7 +172,7 @@ export const HAND_POSES = [
 ];
 const HAND_BY_KEY = Object.fromEntries(HAND_POSES.map((p) => [p[0], p]));
 
-export const MARKS = { hand: [88, 0.65], body: [85, 0.6] };   // คะแนนรวม, ทุกข้อต้องถึง (ปรับตามความเข้ม)
+export const MARKS = { hand: [88, 0.65], body: [78, 0.4] };   // คะแนนรวม, ทุกข้อต้องถึง (ปรับตามความเข้ม)
 
 function finish(checks, kind) {
   const [passScore, passEach] = MARKS[kind];
@@ -425,6 +425,6 @@ export function judgeBody(key, body, hands) {
   const b = new Body(body);
   const checks = fn(b, hands || []);
   // ตัดสินจากแขนที่กล้องเห็นจริงเท่านั้น ไม่ใช่จุดที่ AI เดา
-  checks.push([1.2, ramp(b.vis(11, 12, 13, 14, 15, 16), 0.35, 0.65), "ให้กล้องเห็นแขนทั้งสองข้างชัดๆ"]);
+  checks.push([0.8, ramp(b.vis(11, 12, 13, 14, 15, 16), 0.15, 0.45), "ให้กล้องเห็นแขนทั้งสองข้างชัดๆ"]);
   return finish(checks, "body");
 }

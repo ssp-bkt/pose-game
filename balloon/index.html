@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตีลูกโป่ง by ssp</title>
+  <meta name="description" content="เกมใช้มือตีลูกโป่งผ่านกล้องในเบราว์เซอร์ เล่นรวมกันหรือแบ่งสองทีม AI ทำงานในเครื่อง ภาพไม่ถูกส่งออกไปไหน">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@200;300;400;500;600&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../style.css?v=16">
+  <link rel="stylesheet" href="balloon.css?v=1">
+</head>
+<body>
+  <div class="aura" aria-hidden="true"><i></i><i></i><i></i></div>
+  <header class="top">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+        <ellipse cx="20" cy="15" rx="9" ry="10.5"/>
+        <path d="M18 25.5 L22 25.5 L20 27.5 Z"/>
+        <path d="M20 27.5 Q16 31 20 34 Q24 37 20 39"/>
+      </svg>
+      <div>
+        <div class="eyebrow">BALLOON POP</div>
+        <h1><span class="wm">ตีลูกโป่ง<span class="by">by ssp</span></span></h1>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="chip"><span>เวลา</span><b id="stTime">60</b></div>
+      <div class="chip" id="chipSolo"><span>คะแนน</span><b id="stScore">0</b></div>
+      <div class="chip team a" id="chipA" hidden><span id="nameA">ทีมชมพู</span><b id="stA">0</b></div>
+      <div class="chip team b" id="chipB" hidden><span id="nameB">ทีมฟ้า</span><b id="stB">0</b></div>
+    </div>
+  </header>
+
+  <main class="bstage">
+    <section class="bcard" id="camCard">
+      <canvas id="view"></canvas>
+      <div class="countBig" id="countBig" hidden></div>
+
+      <!-- เมนู -->
+      <div class="overlay menu" id="menuPanel">
+        <div class="menuInner">
+          <h2>ตีลูกโป่ง</h2>
+          <p class="muted">ยืนให้กล้องเห็นตั้งแต่หัวถึงเอว แล้วใช้มือตีลูกโป่งที่ลอยขึ้นมา 60 วินาที ยิ่งใกล้หมดเวลา ลูกโป่งยิ่งมาเร็ว</p>
+          <div class="seg" id="setSeg">
+            <button data-mode="solo" class="on">เล่นรวมกัน</button>
+            <button data-mode="duel">สองทีมแข่งกัน</button>
+          </div>
+          <div class="duelNames" id="duelNames" hidden>
+            <label class="side a"><span>ยืนฝั่งซ้ายของจอ</span><input id="inA" maxlength="20" value="ทีมชมพู" autocomplete="off"></label>
+            <label class="side b"><span>ยืนฝั่งขวาของจอ</span><input id="inB" maxlength="20" value="ทีมฟ้า" autocomplete="off"></label>
+          </div>
+          <div class="legend" id="legend"></div>
+          <button class="primary" id="startBtn">เริ่มเกม</button>
+          <div class="statsRow" id="menuStats"></div>
+        </div>
+      </div>
+
+      <!-- จบเกม -->
+      <div class="overlay menu" id="endPanel" hidden>
+        <div class="menuInner">
+          <div class="eyebrow">หมดเวลา</div>
+          <h2 id="endTitle">-</h2>
+          <p class="endScore" id="endScore"></p>
+          <p class="muted" id="endSub"></p>
+          <button class="primary" id="againBtn">เล่นอีกครั้ง</button>
+          <button class="ghost" id="backBtn">กลับเมนู</button>
+        </div>
+      </div>
+
+      <!-- เปิดกล้อง / โหลด AI -->
+      <div class="overlay gate" id="gatePanel" hidden>
+        <div class="gateInner">
+          <h2 id="gateTitle">เปิดกล้องเพื่อเล่น</h2>
+          <p class="muted" id="gateText">ภาพจากกล้องใช้ในเครื่องนี้เท่านั้น ไม่ถูกส่งออกไปไหน</p>
+          <button class="primary" id="gateBtn">เปิดกล้อง</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bar">
+    <div class="teams"><a class="ghost" href="../">กลับไปเกมทำท่าตามให้เป๊ะ</a></div>
+    <div class="controls">
+      <button class="ghost" id="soundBtn">เสียง: เปิด</button>
+      <button class="ghost" id="stopBtn" hidden>หยุดเกม</button>
+    </div>
+  </footer>
+
+  <script type="module" src="balloon.js?v=1"></script>
+</body>
+</html>

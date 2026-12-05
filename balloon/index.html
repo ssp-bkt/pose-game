@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@200;300;400;500;600&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../style.css?v=16">
-  <link rel="stylesheet" href="balloon.css?v=1">
+  <link rel="stylesheet" href="balloon.css?v=2">
 </head>
 <body>
   <div class="aura" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -29,8 +29,7 @@
     <div class="stats">
       <div class="chip"><span>เวลา</span><b id="stTime">60</b></div>
       <div class="chip" id="chipSolo"><span>คะแนน</span><b id="stScore">0</b></div>
-      <div class="chip team a" id="chipA" hidden><span id="nameA">ทีมชมพู</span><b id="stA">0</b></div>
-      <div class="chip team b" id="chipB" hidden><span id="nameB">ทีมฟ้า</span><b id="stB">0</b></div>
+      <span class="teamChips" id="teamChips"></span>
     </div>
   </header>
 
@@ -38,6 +37,7 @@
     <section class="bcard" id="camCard">
       <canvas id="view"></canvas>
       <div class="countBig" id="countBig" hidden></div>
+      <div class="hintBar" id="hintBar" hidden>โบกมือให้ AI เห็นก่อน วงกลมจะขึ้นที่มือ</div>
 
       <!-- เมนู -->
       <div class="overlay menu" id="menuPanel">
@@ -46,12 +46,15 @@
           <p class="muted">ยืนให้กล้องเห็นตั้งแต่หัวถึงเอว แล้วใช้มือตีลูกโป่งที่ลอยขึ้นมา 60 วินาที ยิ่งใกล้หมดเวลา ลูกโป่งยิ่งมาเร็ว</p>
           <div class="seg" id="setSeg">
             <button data-mode="solo" class="on">เล่นรวมกัน</button>
-            <button data-mode="duel">สองทีมแข่งกัน</button>
+            <button data-mode="vs">แข่งกันหลายฝั่ง</button>
           </div>
-          <div class="duelNames" id="duelNames" hidden>
-            <label class="side a"><span>ยืนฝั่งซ้ายของจอ</span><input id="inA" maxlength="20" value="ทีมชมพู" autocomplete="off"></label>
-            <label class="side b"><span>ยืนฝั่งขวาของจอ</span><input id="inB" maxlength="20" value="ทีมฟ้า" autocomplete="off"></label>
+          <div class="seg small" id="laneSeg" hidden>
+            <span class="muted">แบ่งจอเป็น</span>
+            <button data-lanes="2">2 ฝั่ง</button>
+            <button data-lanes="3">3 ฝั่ง</button>
+            <button data-lanes="4">4 ฝั่ง</button>
           </div>
+          <div class="duelNames" id="duelNames" hidden></div>
           <div class="legend" id="legend"></div>
           <button class="primary" id="startBtn">เริ่มเกม</button>
           <div class="statsRow" id="menuStats"></div>
@@ -89,6 +92,6 @@
     </div>
   </footer>
 
-  <script type="module" src="balloon.js?v=1"></script>
+  <script type="module" src="balloon.js?v=2"></script>
 </body>
 </html>

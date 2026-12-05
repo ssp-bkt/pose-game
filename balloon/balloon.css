@@ -1,8 +1,9 @@
 /* ตีลูกโป่ง: ใช้ style.css ของเกมหลัก แล้วเพิ่มเฉพาะส่วนของเกมนี้ */
 .mark ellipse, .mark path { fill: none; }
+.teamChips { display: contents; }
 .chip.team b { font-weight: 400; }
-.chip.team.a span { color: var(--pink); font-weight: 500; }
-.chip.team.b span { color: var(--blue); font-weight: 500; }
+.chip.team span { color: var(--lane); font-weight: 500; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#laneSeg button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 
 .bstage { flex: 1; display: flex; padding: var(--gap) 22px; min-height: 0; }
 .bcard {
@@ -19,13 +20,12 @@
 
 #setSeg button.on { background: #fff; box-shadow: var(--shadow); font-weight: 500; }
 
-.duelNames { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.duelNames { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; width: 100%; }
 .side { display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: 13px; color: var(--muted); }
 .side input {
   font: inherit; font-size: 17px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .85); color: var(--ink); border-left: 5px solid var(--pink);
+  background: rgba(255, 255, 255, .85); color: var(--ink); border-left: 5px solid var(--lane); min-width: 0;
 }
-.side.b input { border-left-color: var(--blue); }
 .side input:focus { outline: none; border-color: var(--ink); background: #fff; }
 
 .legend { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
@@ -40,8 +40,9 @@
 
 .endScore { font-size: 22px !important; font-weight: 300; }
 .endScore b { font-weight: 500; }
-.endScore .a { color: var(--pink); }
-.endScore .b { color: var(--blue); }
+.endScore b { color: var(--lane, var(--ink)); }
+.hintBar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 10px 22px; border-radius: 22px;
+  background: rgba(20, 28, 38, .62); color: #fff; font-size: 17px; pointer-events: none; text-align: center; max-width: 92%; }
 
 .statsRow { display: flex; gap: 0; justify-content: center; }
 .stat { padding: 6px 18px; display: flex; flex-direction: column; align-items: center; border-right: 1px solid var(--line); }
@@ -53,7 +54,7 @@
 @media (max-width: 820px) {
   .bstage { padding: 12px 14px; }
   .bcard { min-height: 72vh; }
-  .duelNames { grid-template-columns: 1fr; }
+  .duelNames { grid-template-columns: 1fr 1fr; }
   .statsRow { display: flex; }
   .stat { border-bottom: 0 !important; }
 }

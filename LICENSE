@@ -5,6 +5,10 @@ Public visibility does NOT grant any license. No part of this source code,
 design, or artwork may be copied, modified, redistributed, or used for
 commercial purposes without prior written permission from the copyright holder.
 
+All pictures, figures, balloons and sound effects in these games (ทำท่าตามให้เป๊ะ
+and ตีลูกโป่ง) are drawn or synthesized by our own code. No third-party images or
+audio files are used.
+
 Third-party components keep their own licenses:
 - MediaPipe Tasks Vision by Google (library and models, loaded from jsDelivr and
   Google Cloud Storage): Apache License 2.0
@@ -16,6 +20,9 @@ Third-party components keep their own licenses:
 ที่เก็บโค้ดนี้เปิดเป็นสาธารณะเพื่อใช้โฮสต์เว็บไซต์บน GitHub Pages เท่านั้น
 การเปิดให้ดูได้ไม่ถือเป็นการอนุญาตให้นำโค้ด ดีไซน์ หรือภาพใด ๆ ไปคัดลอก ดัดแปลง
 แจกจ่ายต่อ หรือใช้เชิงพาณิชย์ โดยไม่ได้รับอนุญาตเป็นลายลักษณ์อักษรจากเจ้าของลิขสิทธิ์
+
+ภาพ ตัวการ์ตูนท่าทาง ลูกโป่ง และเสียงประกอบทั้งหมดในเกม (ทำท่าตามให้เป๊ะ และ ตีลูกโป่ง)
+วาดหรือสร้างขึ้นด้วยโค้ดของเราเอง ไม่ได้ใช้ภาพหรือไฟล์เสียงจากแหล่งอื่น
 
 ส่วนประกอบจากภายนอกใช้สัญญาอนุญาตของตัวเอง:
 - MediaPipe Tasks Vision ของ Google (ไลบรารีและโมเดล): Apache License 2.0

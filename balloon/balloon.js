@@ -6,7 +6,8 @@ const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
 const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
 const MAX_PEOPLE = 6;
-const GAME_TIME = 60;
+const TIME_MIN = 10, TIME_MAX = 600;   // เวลาเล่นที่ตั้งเองได้ (วินาที)
+let GAME_TIME = 60;
 const COUNT_IN = 3;
 
 const PINK = "#e06b92", BLUE = "#3d7fc4", GOLD = "#e8b13a", SPIKE = "#2b3542";
@@ -36,6 +37,10 @@ function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* โหมดส่วนตัว */ }
 }
 const stats = load("pb-stats", { games: 0, best: 0, bestDate: "" });
+// สถิติแยกตามเวลาเล่น (เล่นนานคะแนนก็มากกว่า) ของเดิมเป็นเกม 60 วินาที
+if (!stats.bestBy) { stats.bestBy = {}; if (stats.best) stats.bestBy[60] = { score: stats.best, date: stats.bestDate }; }
+const bestFor = (t) => stats.bestBy[t] || { score: 0, date: "" };
+const timeText = (t) => t % 60 === 0 && t >= 120 ? `${t / 60} นาที` : `${t} วินาที`;
 
 // ---------------------------------------------------------------- สถานะเกม
 let mode = "solo";                 // solo | vs (แบ่งจอเป็นหลายฝั่ง)
@@ -511,7 +516,26 @@ function renderMenu() {
   $("legend").innerHTML = rows.map(([ic, t, p, c]) => `<div>${ic}<span>${t}</span><b class="${c}">${p}</b></div>`).join("");
   $("menuStats").innerHTML =
     `<div class="stat"><span>เล่นในเครื่องนี้</span><b>${stats.games}</b><small>รอบ</small></div>` +
-    `<div class="stat"><span>สถิติเล่นรวมกัน</span><b>${stats.best}</b><small>${stats.bestDate || "ยังไม่มี"}</small></div>`;
+    `<div class="stat"><span>สถิติเล่นรวมกัน ${timeText(GAME_TIME)}</span><b>${bestFor(GAME_TIME).score}</b><small>${bestFor(GAME_TIME).date || "ยังไม่มี"}</small></div>`;
+  renderTime();
+}
+
+function renderTime() {
+  let preset = false;
+  document.querySelectorAll("#timeSeg button").forEach((b) => { const on = +b.dataset.time === GAME_TIME; b.classList.toggle("on", on); preset ||= on; });
+  const inp = $("timeInput");
+  if (document.activeElement !== inp) inp.value = preset ? "" : GAME_TIME;
+  inp.placeholder = "ตั้งเอง";
+  inp.parentElement.classList.toggle("on", !preset);
+}
+
+function setTime(t) {
+  t = Math.round(+t);
+  if (!Number.isFinite(t)) return;
+  GAME_TIME = Math.max(TIME_MIN, Math.min(TIME_MAX, t));
+  save("pb-time", GAME_TIME);
+  $("stTime").textContent = GAME_TIME;
+  renderMenu();
 }
 
 function setHudMode() {
@@ -531,6 +555,8 @@ async function startGame() {
     $("gateBtn").textContent = "เปิดกล้อง"; $("gateBtn").disabled = false;
     return;   // กดปุ่มเปิดกล้องแล้วจะเริ่มต่อเอง
   }
+  const typed = $("timeInput").value;
+  if (typed !== "" && +typed !== GAME_TIME) setTime(typed);
   score = 0; scores = [0, 0, 0, 0]; popped = 0; laneRR = 0;
   balloons = []; bits = []; floats = [];
   setHudMode(); updateHud();
@@ -552,13 +578,14 @@ function endGame() {
     const top = scores[order[0]], winners = order.filter((i) => scores[i] === top);
     title = winners.length > 1 ? (winners.length === lanes ? "เสมอกันหมด!" : "เสมอกัน! " + winners.map((i) => names[i]).join(" กับ ")) : `${names[order[0]]} ชนะ!`;
     line = order.map((i) => `<b style="--lane:${LANES[i].c}">${esc(names[i])} ${scores[i]}</b>`).join(" · ");
-    sub = `ตีแตกไปทั้งหมด ${popped} ลูก`;
+    sub = `เล่น ${timeText(GAME_TIME)} · ตีแตกไปทั้งหมด ${popped} ลูก`;
   } else {
-    const record = score > stats.best;
-    if (record) { stats.best = score; stats.bestDate = today; }
+    const record = score > bestFor(GAME_TIME).score;
+    if (record) stats.bestBy[GAME_TIME] = { score, date: today };
+    if (score > stats.best) { stats.best = score; stats.bestDate = today; }
     title = record && score > 0 ? "สถิติใหม่!" : "เก่งมาก!";
     line = `ได้ <b>${score}</b> คะแนน`;
-    sub = `ตีแตกไปทั้งหมด ${popped} ลูก · สถิติเครื่องนี้ ${stats.best} คะแนน`;
+    sub = `เล่น ${timeText(GAME_TIME)} · ตีแตกไปทั้งหมด ${popped} ลูก · สถิติเครื่องนี้ (${timeText(GAME_TIME)}) ${bestFor(GAME_TIME).score} คะแนน`;
   }
   save("pb-stats", stats);
   $("endTitle").textContent = title;
@@ -587,6 +614,12 @@ $("laneSeg").addEventListener("click", (e) => {
   readNames(); lanes = +b.dataset.lanes; save("pb-lanes", lanes); renderMenu(); setHudMode();
 });
 $("duelNames").addEventListener("input", () => { readNames(); setHudMode(); });
+$("timeSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  readNames(); setTime(b.dataset.time);
+});
+$("timeInput").addEventListener("change", (e) => { if (e.target.value !== "") { readNames(); setTime(e.target.value); e.target.blur(); } });
+$("timeInput").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
 $("startBtn").addEventListener("click", startGame);
 $("againBtn").addEventListener("click", startGame);
 $("backBtn").addEventListener("click", toMenu);
@@ -600,6 +633,9 @@ $("soundBtn").addEventListener("click", () => {
 // ---------------------------------------------------------------- เริ่ม
 mode = load("pb-mode", "solo") === "vs" ? "vs" : "solo";
 lanes = Math.max(2, Math.min(4, +load("pb-lanes", 2) || 2));
+GAME_TIME = Math.max(TIME_MIN, Math.min(TIME_MAX, Math.round(+load("pb-time", 60)) || 60));
+if (params.has("time")) GAME_TIME = Math.max(TIME_MIN, Math.min(TIME_MAX, +params.get("time") || 60));
+$("stTime").textContent = GAME_TIME;
 const savedNames = load("pb-names", null);
 if (Array.isArray(savedNames)) names = LANES.map((l, i) => (typeof savedNames[i] === "string" && savedNames[i].trim()) || l.name);
 if (params.has("lanes")) lanes = Math.max(2, Math.min(4, +params.get("lanes") || 2));

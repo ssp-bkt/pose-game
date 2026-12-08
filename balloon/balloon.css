@@ -3,7 +3,7 @@
 .teamChips { display: contents; }
 .chip.team b { font-weight: 400; }
 .chip.team span { color: var(--lane); font-weight: 500; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#laneSeg button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+#laneSeg button.on, #timeSeg button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 
 .bstage { flex: 1; display: flex; padding: var(--gap) 22px; min-height: 0; }
 .bcard {
@@ -21,11 +21,17 @@
 #setSeg button.on { background: #fff; box-shadow: var(--shadow); font-weight: 500; }
 
 .duelNames { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; width: 100%; }
-.side { display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: 13px; color: var(--muted); }
+.side { display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: 13px; color: var(--muted); min-width: 0; }
+.side input { width: 100%; }
 .side input {
   font: inherit; font-size: 17px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line);
   background: rgba(255, 255, 255, .85); color: var(--ink); border-left: 5px solid var(--lane); min-width: 0;
 }
+.customTime { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 4px; border-radius: 22px; border: 1px solid var(--line); background: rgba(255,255,255,.7); font-size: 15px; }
+.customTime.on { border-color: var(--ink); background: #fff; box-shadow: 0 0 0 1px var(--ink); }
+.customTime input { width: 62px; font: inherit; font-size: 15px; border: 0; background: transparent; color: var(--ink); text-align: center; padding: 6px 2px; -moz-appearance: textfield; }
+.customTime input::-webkit-inner-spin-button { opacity: .5; }
+.customTime input:focus { outline: none; }
 .side input:focus { outline: none; border-color: var(--ink); background: #fff; }
 
 .legend { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }

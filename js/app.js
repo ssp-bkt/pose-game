@@ -1,14 +1,14 @@
 // เกมทำท่าตามให้เป๊ะ (เวอร์ชันเว็บ)
 // กล้อง -> MediaPipe Pose (หลายคน) + Hand (เมื่อจำเป็น) ทำงานในเบราว์เซอร์ -> ตรวจทีละคน -> ผ่านเมื่อถูก >= 60% ของคนในกล้อง
 // ?demo  = ทดสอบโดยไม่ใช้กล้อง (ใช้ข้อมูลท่าจาก dev/fixtures.json), ?demo=2 = สองคน
-import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=16";
+import { judgeHand, judgeBody, HAND_POSES, BODY_POSES, MARKS } from "./judge.js?v=17";
 
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
 const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
 const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
-const READ_TIME = 10;     // วินาทีให้อ่านท่า
+const READ_TIME = 5;      // วินาทีให้อ่านท่า (ผู้เล่นจริงบอกว่า 10 วินาทีนานไป)
 const ROUND_TIME = 30;    // วินาทีต่อท่า
 const PASS_SHOW = 2.2;    // วินาทีที่โชว์ "ถูกต้อง"
 const HOLD = 1.0;         // ต้องค้างท่าไว้กี่วินาที

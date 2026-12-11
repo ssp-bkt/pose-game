@@ -5,6 +5,7 @@
 const MP_VER = "0.10.14";
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
 const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 const MAX_PEOPLE = 6;
 const TIME_MIN = 10, TIME_MAX = 600;   // เวลาเล่นที่ตั้งเองได้ (วินาที)
 let GAME_TIME = 60;
@@ -19,9 +20,13 @@ const LANES = [
   { c: "#3f9468", light: "#9fd8b8", name: "ทีมเขียว" },
   { c: "#e08a3c", light: "#f5c79a", name: "ทีมส้ม" },
 ];
-// กันจับผิด (เช่นตุ๊กตา รูปคนบนโปสเตอร์): ต้องเห็นไหล่และหน้าชัด ตัวไม่เล็กเกิน และต้องขยับมือก่อน
-const MIN_VIS = 0.65, MIN_SHOULDER = 0.045, SEEN_FRAMES = 6;
-const MOTION_ON = 1.2, MOTION_OFF = 0.3, MOTION_DECAY = 0.95;
+// หามือจาก 2 ทาง: AI จับมือโดยตรง (แม่นกว่า) + ข้อมือจาก AI จับท่าตัว (ใช้แทนเมื่อ AI มือหาไม่เจอ)
+// กันจับผิด (ตุ๊กตา รูปบนโปสเตอร์): มือจะเริ่มตีได้เมื่อขยับจริงก่อน ของที่นิ่งจึงไม่มีวงกลมขึ้น
+const SHOULDER_VIS = 0.5, MIN_SHOULDER = 0.03, WRIST_VIS = 0.3;
+const HAND_SCORE = 0.5;
+const MOTION_ON = 0.15, MOTION_DECAY = 0.93, SEEN_FRAMES = 3;
+const TRACK_MISS = 6;          // หายไปได้กี่เฟรมก่อนลบ (มือเบลอตอนตีเร็ว)
+const HIT_R = 0.055;           // รัศมีวงกลมมือ เทียบความสูงภาพ
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.has("demo") ? Math.max(1, parseInt(params.get("demo") || "1", 10) || 1) : 0;
@@ -100,7 +105,8 @@ function tone(kind) {
 }
 
 // ---------------------------------------------------------------- กล้องและ AI
-let video = null, poseAI = null, ready = !!DEMO;
+let video = null, poseAI = null, handAI = null, ready = !!DEMO;
+let debugView = false, dbg = { bodies: [], palms: [], tracks: [] };
 let W = 1280, H = 720;
 const canvas = $("view"), ctx = canvas.getContext("2d");
 canvas.width = W; canvas.height = H;
@@ -140,12 +146,20 @@ async function openCamera() {
     const opts = {
       baseOptions: { modelAssetPath: POSE_MODEL },
       runningMode: "VIDEO", numPoses: MAX_PEOPLE,
-      minPoseDetectionConfidence: 0.6, minPosePresenceConfidence: 0.6, minTrackingConfidence: 0.5,
+      minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
     };
-    try { poseAI = await vision.PoseLandmarker.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "GPU" } }); }
-    catch { poseAI = await vision.PoseLandmarker.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "CPU" } }); }
+    poseAI = await makeTask(vision.PoseLandmarker, files, opts);
+    gateText.textContent = "กำลังโหลด AI จับมือ...";
+    try {
+      handAI = await makeTask(vision.HandLandmarker, files, {
+        baseOptions: { modelAssetPath: HAND_MODEL },
+        runningMode: "VIDEO", numHands: MAX_PEOPLE * 2,
+        minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.4,
+      });
+    } catch (e) { console.warn("hand AI", e); handAI = null; }   // ไม่มี AI มือก็ยังเล่นได้ด้วยข้อมือจากท่าตัว
     gateText.textContent = "กำลังเตรียม AI อีกนิด...";
     poseAI.detectForVideo(video, performance.now());   // รอบแรกช้า รันทิ้งก่อนเริ่มเล่น
+    handAI?.detectForVideo(video, performance.now() + 1);
   } catch (e) {
     console.error(e);
     gateBtn.disabled = false;
@@ -158,72 +172,136 @@ async function openCamera() {
   $("gatePanel").hidden = true;
   return true;
 }
+async function makeTask(Task, files, opts) {
+  try { return await Task.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "GPU" } }); }
+  catch { return await Task.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: "CPU" } }); }
+}
 
 // ---------------------------------------------------------------- หาตำแหน่งมือ
-// ใช้จุดจาก Pose: ข้อมือ + โคนนิ้วชี้ + โคนนิ้วก้อย แล้วยื่นออกไปนิดให้ตรงกลางฝ่ามือ
-const SIDES = [[15, 17, 19], [16, 18, 20]];
-const people = new Map();   // id -> { cx, cy, miss, age, motion, active, hand: [ {x,y}|null, ... ] }
-let nextPersonId = 1, lastVideoTime = -1;
+const SIDES = [[15, 17, 19, 13], [16, 18, 20, 14]];   // ข้อมือ โคนนิ้วก้อย โคนนิ้วชี้ ข้อศอก
+const tracks = new Map();   // id -> { x, y, miss, age, motion, active, src, teamX }
+let nextTrackId = 1, lastVideoTime = -1, lastBodies = [], frameNo = 0, aiMs = 0;
+let lostActive = [];        // มือที่เพิ่งหลุดไป (ถ้ากลับมาใกล้ที่เดิม ไม่ต้องโบกใหม่)
 
 function readHands() {
   if (DEMO) return demoHands(clock());
   if (!poseAI || !video || video.readyState < 2) return hands;
   if (video.currentTime === lastVideoTime) return hands;
   lastVideoTime = video.currentTime;
-  let res;
-  try { res = poseAI.detectForVideo(video, performance.now()); } catch { return hands; }
-  return processBodies(res.landmarks || []);
+  const t0 = performance.now();
+  // เครื่องช้า: รัน AI ท่าตัวเว้นเฟรม (ใช้หาว่ามือเป็นของใคร) ส่วน AI มือรันทุกเฟรม
+  if (!handAI || aiMs < 45 || frameNo % 2 === 0) {
+    try { lastBodies = poseAI.detectForVideo(video, t0).landmarks || []; } catch { /* ข้ามเฟรมนี้ */ }
+  }
+  let palms = [];
+  if (handAI) {
+    try {
+      const r = handAI.detectForVideo(video, t0 + 0.5);
+      palms = (r.landmarks || []).map((lm, i) => ({ lm, score: r.handedness?.[i]?.[0]?.score ?? 1 }));
+    } catch { /* ข้าม */ }
+  }
+  frameNo++;
+  aiMs = aiMs * 0.9 + (performance.now() - t0) * 0.1;
+  return processFrame(lastBodies, palms);
 }
 
-function processBodies(list) {
-  // 1) คัดเฉพาะที่ดูเป็นคนจริง: เห็นไหล่ทั้งสองข้างและจมูกชัด และไหล่กว้างพอ
-  const found = [];
-  for (const lm of list) {
-    const P = (i) => ({ x: (1 - lm[i].x) * W, y: lm[i].y * H, v: lm[i].visibility ?? 1 });
-    const ls = P(11), rs = P(12), nose = P(0);
-    if (ls.v < MIN_VIS || rs.v < MIN_VIS || nose.v < 0.5) continue;
+// bodies: landmarks ของท่าตัว (33 จุด) / palms: [{ lm: 21 จุดของมือ, score }]
+function processFrame(bodies, palms) {
+  const M = (q) => ({ x: (1 - q.x) * W, y: q.y * H, v: q.visibility ?? 1 });
+
+  // 1) คนที่ใช้ได้: เห็นไหล่สองข้าง และตัวไม่เล็กเกินไป
+  const people = [];
+  for (const lm of bodies) {
+    const ls = M(lm[11]), rs = M(lm[12]);
     const shw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
-    if (shw < W * MIN_SHOULDER) continue;
-    found.push({ P, cx: (ls.x + rs.x) / 2, cy: (ls.y + rs.y) / 2, shw });
+    const ok = ls.v >= SHOULDER_VIS && rs.v >= SHOULDER_VIS && shw >= W * MIN_SHOULDER;
+    const person = { cx: (ls.x + rs.x) / 2, cy: (ls.y + rs.y) / 2, shw, ok, wrists: [], lm };
+    if (ok) {
+      for (const [w, pk, ix, el] of SIDES) {
+        const a = M(lm[w]), b = M(lm[pk]), c = M(lm[ix]), e = M(lm[el]);
+        if (a.v < WRIST_VIS) continue;
+        // ยื่นจากข้อมือไปกลางฝ่ามือ (ถ้าเห็นโคนนิ้ว) ไม่งั้นต่อแนวแขนจากข้อศอกออกไปนิด
+        let x = a.x, y = a.y;
+        if (b.v > 0.3 && c.v > 0.3) { x += ((b.x + c.x) / 2 - a.x) * 1.3; y += ((b.y + c.y) / 2 - a.y) * 1.3; }
+        else if (e.v > 0.3) { x += (a.x - e.x) * 0.25; y += (a.y - e.y) * 0.25; }
+        person.wrists.push({ x, y });
+      }
+    }
+    people.push(person);
   }
 
-  // 2) จับคู่กับคนเฟรมก่อน (จากกลางไหล่) เพื่อดูว่าแต่ละคนขยับมือหรือเปล่า
-  const used = new Set();
-  for (const f of found) {
-    let id = null, best = W * 0.15;
-    for (const [pid, p] of people) {
-      if (used.has(pid)) continue;
-      const d = Math.hypot(p.cx - f.cx, p.cy - f.cy);
-      if (d < best) { best = d; id = pid; }
-    }
-    if (id === null) { id = nextPersonId++; people.set(id, { cx: f.cx, cy: f.cy, miss: 0, age: 0, motion: 0, active: false, hand: [null, null] }); }
-    const p = people.get(id);
-    used.add(id);
-    p.cx = f.cx; p.cy = f.cy; p.miss = 0; p.age++;
-    p.motion *= MOTION_DECAY;
-    for (let s = 0; s < 2; s++) {
-      const [w, pk, ix] = SIDES[s], a = f.P(w), b = f.P(pk), c = f.P(ix);
-      if (a.v < MIN_VIS) { p.hand[s] = null; continue; }
-      const ok = b.v > 0.3 && c.v > 0.3;
-      const mx = (b.x + c.x) / 2, my = (b.y + c.y) / 2;
-      const raw = { x: ok ? a.x + (mx - a.x) * 1.3 : a.x, y: ok ? a.y + (my - a.y) * 1.3 : a.y };
-      const old = p.hand[s];
-      if (old) {
-        p.motion += Math.hypot(raw.x - old.x, raw.y - old.y) / f.shw;   // การขยับเทียบกับความกว้างไหล่
-        p.hand[s] = { x: old.x + 0.65 * (raw.x - old.x), y: old.y + 0.65 * (raw.y - old.y) };
-      } else p.hand[s] = raw;
-    }
-    // ตุ๊กตาหรือรูปภาพไม่ขยับ: มือจะเริ่มนับเมื่อขยับจริง และหยุดนับถ้านิ่งนานๆ
-    if (p.motion > MOTION_ON && p.age >= SEEN_FRAMES) p.active = true;
-    else if (p.motion < MOTION_OFF) p.active = false;
+  // 2) มือจาก AI จับมือ: จุดกลางฝ่ามือ
+  const points = [];
+  for (const p of palms) {
+    if (p.score < HAND_SCORE) continue;
+    let x = 0, y = 0;
+    for (const i of [0, 5, 9, 13, 17]) { x += (1 - p.lm[i].x) * W; y += p.lm[i].y * H; }
+    points.push({ x: x / 5, y: y / 5, src: "hand", owner: null });
   }
-  for (const [pid, p] of people) if (!used.has(pid) && ++p.miss > 8) people.delete(pid);
+  // ผูกมือกับคนที่ข้อมืออยู่ใกล้สุด (ใช้แบ่งทีมตามที่คนยืน ไม่ใช่ตามที่มือยื่นไป)
+  for (const pt of points) {
+    let best = Infinity;
+    for (const person of people) {
+      if (!person.ok) continue;
+      for (const w of person.wrists) {
+        const d = Math.hypot(w.x - pt.x, w.y - pt.y);
+        if (d < person.shw * 1.2 && d < best) { best = d; pt.owner = person; }
+      }
+    }
+  }
+  // ข้อมือจากท่าตัวที่ AI มือหาไม่เจอ (มือเบลอ อยู่ไกล) ใช้แทน
+  for (const person of people) {
+    if (!person.ok) continue;
+    for (const w of person.wrists) {
+      const near = points.some((pt) => Math.hypot(pt.x - w.x, pt.y - w.y) < Math.max(W * 0.05, person.shw * 0.7));
+      if (!near) points.push({ x: w.x, y: w.y, src: "pose", owner: person });
+    }
+  }
 
+  // 3) ติดตามมือแต่ละข้างข้ามเฟรม (จับคู่ที่ใกล้สุดก่อน)
+  for (const t of tracks.values()) { t.miss++; t.motion *= MOTION_DECAY; }
+  const pairs = [];
+  points.forEach((pt, i) => {
+    for (const [id, t] of tracks) {
+      const d = Math.hypot(t.x - pt.x, t.y - pt.y);
+      if (d < W * 0.12) pairs.push([d, i, id]);
+    }
+  });
+  pairs.sort((a, b) => a[0] - b[0]);
+  const usedP = new Set(), usedT = new Set();
+  for (const [, i, id] of pairs) {
+    if (usedP.has(i) || usedT.has(id)) continue;
+    usedP.add(i); usedT.add(id);
+    const t = tracks.get(id), pt = points[i];
+    t.motion += Math.hypot(pt.x - t.x, pt.y - t.y) / H;
+    const a = pt.src === "hand" ? 0.75 : 0.6;
+    t.x += a * (pt.x - t.x); t.y += a * (pt.y - t.y);
+    t.miss = 0; t.age++; t.src = pt.src;
+    t.teamX = pt.owner ? pt.owner.cx : t.x;
+  }
+  const now = clock();
+  lostActive = lostActive.filter((l) => now - l.t < 1.5);
+  points.forEach((pt, i) => {
+    if (usedP.has(i)) return;
+    // มือที่เพิ่งหลุดแล้วกลับมาใกล้ที่เดิม: นับต่อได้เลย ไม่ต้องโบกใหม่
+    const back = lostActive.findIndex((l) => Math.hypot(l.x - pt.x, l.y - pt.y) < W * 0.15);
+    if (back >= 0) lostActive.splice(back, 1);
+    tracks.set(nextTrackId++, {
+      x: pt.x, y: pt.y, miss: 0, age: back >= 0 ? SEEN_FRAMES : 1, motion: 0, active: back >= 0,
+      src: pt.src, teamX: pt.owner ? pt.owner.cx : pt.x,
+    });
+  });
+  for (const [id, t] of tracks) {
+    if (t.miss > TRACK_MISS) { if (t.active) lostActive.push({ x: t.x, y: t.y, t: now }); tracks.delete(id); continue; }
+    // ตุ๊กตาหรือรูปภาพไม่ขยับ: มือเริ่มตีได้เมื่อขยับจริง แล้วนับต่อไปตลอดที่ยังเห็นอยู่
+    if (!t.active && t.motion >= MOTION_ON && t.age >= SEEN_FRAMES) t.active = true;
+  }
+
+  dbg = { bodies: people, palms: points, tracks: [...tracks.values()] };
   const out = [];
-  for (const [pid, p] of people) {
-    if (!p.active || p.miss) continue;
-    const team = mode === "vs" ? laneOf(p.cx) : 0;
-    for (const h of p.hand) if (h) out.push({ x: h.x, y: h.y, team, pid });
+  for (const [id, t] of tracks) {
+    if (!t.active || t.miss > 1) continue;   // หลุดไปแค่เฟรมเดียวยังตีได้ (มือเบลอ)
+    out.push({ x: t.x, y: t.y, team: mode === "vs" ? laneOf(t.teamX) : 0, pid: id });
   }
   return out;
 }
@@ -307,7 +385,7 @@ function update(dt, now) {
       if (mode === "vs") for (let i = 1; i < lanes; i++) if (Math.random() < 0.55) spawn(p);
       spawnAt = now + lerp(0.85, 0.36, p) * rand(0.8, 1.2);
     }
-    const hr = H * 0.045;
+    const hr = H * HIT_R;
     for (const h of hands) {
       // มือในเฟรมก่อนที่อยู่ใกล้สุด = มือเดียวกัน
       let prev = null, best = W * 0.15;
@@ -456,8 +534,9 @@ function draw(now) {
     }
   }
   ctx.globalAlpha = 1;
+  if (debugView) drawDebug();
   // มือ
-  const hr = H * 0.045;
+  const hr = H * HIT_R;
   for (const h of hands) {
     const c = mode === "vs" ? LANES[h.team].c : "#ffffff";
     ctx.globalAlpha = mode === "vs" ? 0.3 : 0.22; ctx.fillStyle = c;
@@ -476,6 +555,42 @@ function draw(now) {
     ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
   }
   ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+// "ดูสิ่งที่ AI เห็น": โครงไหล่-แขนของแต่ละคน (เขียว = ใช้ได้, เทา = ไม่ผ่าน เช่น ไหล่ไม่ชัดหรือตัวเล็กไป)
+// จุดมือที่เจอ (ฟ้า = AI จับมือ, ส้ม = ข้อมือจากท่าตัว) และวงประ = เจอมือแล้วแต่ยังไม่ได้โบก
+function drawDebug() {
+  const M = (q) => [(1 - q.x) * W, q.y * H];
+  ctx.save();
+  ctx.lineWidth = H * 0.004;
+  for (const b of dbg.bodies) {
+    ctx.strokeStyle = ctx.fillStyle = b.ok ? "rgba(120,230,160,.9)" : "rgba(180,180,180,.6)";
+    for (const [i, j] of [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16]]) {
+      const [x1, y1] = M(b.lm[i]), [x2, y2] = M(b.lm[j]);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.font = `500 ${Math.round(H * 0.028)}px "IBM Plex Sans Thai", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText(b.ok ? "เห็นคน" : "ไม่ชัด/เล็กไป", b.cx, b.cy - b.shw * 0.9);
+  }
+  for (const p of dbg.palms) {
+    ctx.fillStyle = p.src === "hand" ? "#5fb8ff" : "#ffa64d";
+    ctx.beginPath(); ctx.arc(p.x, p.y, H * 0.012, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.setLineDash([H * 0.012, H * 0.01]);
+  ctx.strokeStyle = "rgba(255,255,255,.7)";
+  for (const t of dbg.tracks) {
+    if (t.active || t.miss) continue;
+    ctx.beginPath(); ctx.arc(t.x, t.y, H * HIT_R, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(20,28,38,.6)";
+  ctx.fillRect(0, H - H * 0.06, W, H * 0.06);
+  ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.font = `400 ${Math.round(H * 0.026)}px "IBM Plex Sans Thai", sans-serif`;
+  const ok = dbg.bodies.filter((b) => b.ok).length, nh = dbg.palms.filter((p) => p.src === "hand").length;
+  ctx.fillText(`เห็นคน ${ok}/${dbg.bodies.length} · AI จับมือเจอ ${nh} มือ${handAI ? "" : " (โหลด AI มือไม่ได้)"} · มือที่ตีได้ ${hands.length} · AI ใช้ ${Math.round(aiMs)} ms/เฟรม`, H * 0.02, H - H * 0.03);
   ctx.restore();
 }
 
@@ -625,6 +740,10 @@ $("againBtn").addEventListener("click", startGame);
 $("backBtn").addEventListener("click", toMenu);
 $("stopBtn").addEventListener("click", toMenu);
 $("gateBtn").addEventListener("click", async () => { if (await openCamera()) startGame(); });
+$("debugBtn").addEventListener("click", () => {
+  debugView = !debugView;
+  $("debugBtn").textContent = debugView ? "ซ่อนสิ่งที่ AI เห็น" : "ดูสิ่งที่ AI เห็น";
+});
 $("soundBtn").addEventListener("click", () => {
   soundOn = !soundOn; save("pb-sound", soundOn);
   $("soundBtn").textContent = "เสียง: " + (soundOn ? "เปิด" : "ปิด");
@@ -652,6 +771,6 @@ function frame() {
 }
 // demo ใช้ setInterval เพื่อให้ทดสอบได้แม้แท็บถูกซ่อน (requestAnimationFrame หยุดเมื่อซ่อน)
 if (DEMO) setInterval(frame, 1000 / 60);
-if (DEMO) window.__pbTest = { processBodies, people };   // ใช้ทดสอบตัวกรองคนเท่านั้น
+if (DEMO) window.__pbTest = { processFrame, tracks, reset() { tracks.clear(); lostActive = []; }, setMode(m, n) { mode = m; lanes = n || lanes; } };   // ใช้ทดสอบตัวกรองคนเท่านั้น
 else { const loop = () => { frame(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 if (params.has("autostart")) startGame();
